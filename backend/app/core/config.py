@@ -98,3 +98,8 @@ def discovery_max_voicings_per_user_day() -> int:
 def discovery_item_max_age_hours() -> float:
     """News items older than this can no longer be voiced on tap (already voiced ones still play)."""
     return _env_float("DISCOVERY_ITEM_MAX_AGE_HOURS", 48.0)
+
+
+def discovery_max_inflight() -> int:
+    """Most discovery voicings that may be in flight at once, platform-wide."""
+    return max(1, int(_env_float("DISCOVERY_MAX_INFLIGHT", 5)))

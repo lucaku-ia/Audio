@@ -64,6 +64,10 @@ class NewsItemOut(BaseModel):
     # for it) and the caller's OWN capsule on the same topic (null when there is none).
     audio: NewsAudioOut | None = None
     related_capsule: RelatedCapsuleOut | None = None
+    # What the Listen button plays: "capsule" only when related_capsule is voiced; otherwise "discovery"
+    # (no related capsule, or it is failed/blocked/pending/voicing/legacy). Draw the button from this.
+    listen_source: str = "discovery"
+    listen_capsule_ready: bool = False
 
 
 class NewsListOut(BaseModel):
@@ -101,6 +105,8 @@ def _out(item: NewsItem, read_at, tz: tzinfo = timezone.utc, audio=None, related
         slot=item.slot, cluster_id=str(item.cluster_id) if item.cluster_id else None,
         read=read_at is not None, language=item.language or "en",
         audio=audio, related_capsule=related,
+        listen_source="capsule" if related is not None and related.audio_status == "voiced" else "discovery",
+        listen_capsule_ready=related is not None and related.audio_status == "voiced",
     )
 
 

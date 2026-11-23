@@ -1401,7 +1401,7 @@ Design: `docs/capsules-design.md` rev 3 sections 8.2/9 and `docs/cx-decisions.md
 **Status contract.** HTTP 200 unless voicing; every "not now" is a body state, not an HTTP error.
 - `voiced` (200): play `url` (mp3, random file name). Free and unlimited for everyone, no guards.
 - `voicing` (202): being made. Poll `GET` every `retry_after_s` (3 s). The paid call runs in a background task, so the POST returns immediately; typical voicing takes a few seconds. One voicing per (item, voice) no matter how many users tap at once (atomic claim).
-- `failed` (200): `code: discovery_failed`, localized `message`. `retry_after_s` = seconds until a new POST may retry (45 min backoff); `null` means no more retries (3 attempts lifetime). A POST inside the backoff does not spend.
+- `failed` (200): `code: discovery_failed`, localized `message`. `retry_after_s` = seconds until a new POST may retry: 45 min backoff between tries, and after 3 failed attempts a 24 h pause (then the row is tried afresh). A POST inside the wait does not spend.
 - `blocked` (200): nothing was started. `code` is one of `discovery_rate_limited` (default 10 new voicings per user per UTC day), `discovery_too_old` (item older than 48 h and not voiced yet), `discovery_ceiling` (platform discovery spend of the UTC day reached $10), `ai_paused` (global kill switch). `message` is localized (es/en by the caller's language).
 - `none` (GET only): nothing voiced yet; a POST would start it.
 
@@ -1409,6 +1409,8 @@ Design: `docs/capsules-design.md` rev 3 sections 8.2/9 and `docs/cx-decisions.md
 - `audio`: `{status, url, duration_s, voice, ...}` for the caller's voice, present only when a row exists (voicing/voiced/failed/blocked). No spend.
 - `related_capsule`: `{episode_id, block_id, audio_status, audio_url}`: the caller's OWN capsule (published episode, last 2 days) on the same topic. Matching is the request's structured `topic` normalised like `findings_store.normalize` against the item's `topic_key`; a secondary hint is another item of the same `cluster_id`. A miss gives `null` (no guessing). `audio_status` is `voiced|voicing|pending|failed|blocked`, or `legacy` (the block is only inside the episode file: play the episode at that block's offset). `audio_url` is present when the capsule has its own file. Client rule: `related_capsule` set -> play/jump to it; else Listen = `POST /news/{id}/audio`, poll, play.
 - Both are computed with a constant number of queries per page (no N+1).
+- `listen_source` ("capsule" | "discovery") and `listen_capsule_ready` (bool): draw the Listen button from these. `capsule` only when `related_capsule.audio_status` is `voiced`: play it. In every other case (no related capsule, or it is failed/blocked/pending/voicing/legacy) it is `discovery`: `POST /news/{id}/audio`, poll, play.
+- `blocked` also has `discovery_busy` (too many voicings in flight platform-wide; retry in a minute). Spend is reserved when a voicing starts, so the $10 daily ceiling is a bound (at most one item over). Voices that map to the same provider voice share one audio (paid once); the API still echoes the voice key.
 
 **`GET /api/home?include_news=false`** returns `news: null` and skips the news queries, for the 10-second polls. Default true.
 

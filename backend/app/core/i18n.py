@@ -118,6 +118,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "This story is too old to be turned into audio.",
         "es": "Esta noticia es demasiado antigua para convertirla en audio.",
     },
+    "discovery_busy": {
+        "en": "Too many stories are being voiced right now. Please try again in a minute.",
+        "es": "Se están narrando demasiadas noticias ahora mismo. Inténtalo de nuevo en un minuto.",
+    },
     "discovery_ceiling": {
         "en": "New news audio is paused for today. Please try again tomorrow.",
         "es": "El audio nuevo de noticias está en pausa por hoy. Inténtalo de nuevo mañana.",

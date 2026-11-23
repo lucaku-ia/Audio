@@ -36,7 +36,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +44,7 @@ from app.core import config as ai_config
 from app.core.config import settings
 from app.core.errors import CodedHTTPException
 from app.core.i18n import language_for, msg
-from app.core.voices import canonical_key, default_voice_key
+from app.core.voices import canonical_key, default_voice_key, provider_voice_id
 from app.db.session import AsyncSessionLocal
 from app.models.cliente import Cliente
 from app.models.discovery import DiscoveryVoicingLog, NewsItemAudio
@@ -63,6 +63,8 @@ NONE, BLOCKED = "none", "blocked"  # response-only states
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_S = 45 * 60
 LEASE_S = 30 * 60
+RESET_AFTER_S = 24 * 3600  # a row that exhausted its attempts may be tried again after this
+GLOBAL_LOCK_KEY = 7_201_001  # serializes check + claim across all discovery voicings
 POLL_HINT_S = 3
 MAX_TEXT_CHARS = 2500
 RELATED_WINDOW = timedelta(days=2)
@@ -112,20 +114,23 @@ def _state(row: NewsItemAudio | None, now: datetime) -> tuple[str, str | None, i
         return NONE, None, None
     if row.status == VOICED:
         return VOICED, None, None
+    updated = _aware(row.updated_at)
+    age = (now - updated).total_seconds() if updated is not None else RESET_AFTER_S + 1
+    exhausted = (row.attempts or 0) >= MAX_ATTEMPTS
+    if exhausted and row.status in (VOICING, FAILED):
+        # No more tries for RESET_AFTER_S, then the row may be tried afresh (no permanent dead end).
+        wait = RESET_AFTER_S - age
+        return (FAILED, "discovery_failed", int(wait) + 1) if wait > 0 else (NONE, None, None)
     started = _aware(row.voicing_started_at)
     if row.status == VOICING:
         if started is not None and (now - started).total_seconds() < LEASE_S:
             return VOICING, None, POLL_HINT_S
-        if (row.attempts or 0) >= MAX_ATTEMPTS:
-            return FAILED, "discovery_failed", None
         return NONE, None, None  # crashed worker: reclaimable
     if row.status == FAILED:
-        if (row.attempts or 0) >= MAX_ATTEMPTS:
-            return FAILED, "discovery_failed", None
-        wait = RETRY_BACKOFF_S - (now - _aware(row.updated_at)).total_seconds()
+        wait = RETRY_BACKOFF_S - age
         return (FAILED, "discovery_failed", int(wait) + 1) if wait > 0 else (NONE, None, None)
-    if row.error:  # pending after a spend-guard refusal
-        return BLOCKED, row.error, None
+    if row.error and age < (now - ai_platform._utc_day_start(now)).total_seconds():
+        return BLOCKED, row.error, None  # a refusal from earlier today only
     return NONE, None, None
 
 
@@ -174,60 +179,96 @@ def spoken_text(item: NewsItem) -> str:
 
 async def _get_row(db: AsyncSession, news_id: uuid.UUID, key: str) -> NewsItemAudio | None:
     return (await db.execute(select(NewsItemAudio).where(
-        NewsItemAudio.news_item_id == news_id, NewsItemAudio.voice_key == key))).scalar_one_or_none()
+        NewsItemAudio.news_item_id == news_id, NewsItemAudio.voice_key == key)
+        .execution_options(populate_existing=True))).scalar_one_or_none()
 
 
 async def get_status(db: AsyncSession, cliente: Cliente, item: NewsItem, key: str) -> NewsAudioStatusOut:
     """Free: reports the row, never starts anything."""
-    row = await _get_row(db, item.id, key)
+    row = await _get_row(db, item.id, storage_key(key))
     status, code, retry = _state(row, _utcnow())
     return _out(row, status, code, retry, language=cliente, voice=key, news_id=item.id)
 
 
-async def _blocked_reason(db: AsyncSession, cliente: Cliente, item: NewsItem, now: datetime) -> tuple[str, int | None] | None:
+def storage_key(voice_key: str) -> str:
+    """Rows are keyed by the PROVIDER voice (its configured id, or 'default' while a key has no id yet),
+    so two keys that sound identical are voiced and paid once. The API still echoes the voice KEY."""
+    return provider_voice_id(voice_key) or "default"
+
+
+def estimate_cost(text_: str) -> float:
+    return (len(text_) / 1000) * ai_platform._ELEVENLABS_PRICE_PER_1K_CHARS
+
+
+async def _lock(db: AsyncSession, key_sql: str, **params) -> None:
+    await db.execute(text(f"SELECT pg_advisory_xact_lock({key_sql})"), params)
+
+
+async def _blocked_reason(db: AsyncSession, cliente: Cliente, item: NewsItem, now: datetime) -> str | None:
+    """Runs under the advisory locks taken by request_audio, so the counts it reads include every
+    claim already made (a claim reserves its estimated cost in the ledger)."""
     age_limit = ai_config.discovery_item_max_age_hours()
     if age_limit > 0 and (now - _aware(item.published_at)).total_seconds() > age_limit * 3600:
-        return "discovery_too_old", None
+        return "discovery_too_old"
     per_user = ai_config.discovery_max_voicings_per_user_day()
     used = (await db.execute(select(func.count()).select_from(DiscoveryVoicingLog).where(
         DiscoveryVoicingLog.customer_id == cliente.id,
         DiscoveryVoicingLog.created_at >= ai_platform._utc_day_start(now)))).scalar_one()
     if used >= per_user:
-        return "discovery_rate_limited", None
+        return "discovery_rate_limited"
     try:  # kill switch + daily ceiling live in the one choke point
         await ai_platform.guard_paid_call(db, ai_platform.DISCOVERY_SENTINEL, "discovery_voicing", emit=False)
     except ai_platform.AIBlocked as exc:
-        return exc.code, None
+        return exc.code
+    inflight = (await db.execute(select(func.count()).select_from(NewsItemAudio).where(
+        NewsItemAudio.status == VOICING,
+        NewsItemAudio.voicing_started_at >= now - timedelta(seconds=LEASE_S)))).scalar_one()
+    if inflight >= ai_config.discovery_max_inflight():
+        return "discovery_busy"
     return None
 
 
 async def request_audio(db: AsyncSession, cliente: Cliente, item: NewsItem, key: str) -> tuple[NewsAudioStatusOut, int]:
     """POST /news/{id}/audio. Returns (body, http_status): 200 terminal, 202 voicing."""
     now = _utcnow()
+    skey = storage_key(key)
 
     def done(row, status, code, retry):
         return _out(row, status, code, retry, language=cliente, voice=key, news_id=item.id), \
             (202 if status == VOICING else 200)
 
-    row = await _get_row(db, item.id, key)
+    row = await _get_row(db, item.id, skey)
     status, code, retry = _state(row, now)
     if status in (VOICED, VOICING, FAILED):
         return done(row, status, code, retry)
 
+    # Check + claim are one critical section: per-user lock (rate limit), then the global lock
+    # (ceiling, in-flight cap), both held until the claim commits. No burst can pass the guards together.
+    text_ = spoken_text(item)
+    reserve = estimate_cost(text_)
+    await _lock(db, "hashtext(CAST(:c AS text))", c=str(cliente.id))
+    await _lock(db, "CAST(:k AS bigint)", k=GLOBAL_LOCK_KEY)
+    row = await _get_row(db, item.id, skey)
+    status, code, retry = _state(row, now)
+    if status in (VOICED, VOICING, FAILED):
+        await db.commit()
+        return done(row, status, code, retry)
     reason = await _blocked_reason(db, cliente, item, now)
     if reason is not None:
-        return done(row, BLOCKED, reason[0], None)
+        await db.commit()  # releases the locks; nothing was written
+        return done(row, BLOCKED, reason, None)
 
     await db.execute(pg_insert(NewsItemAudio).values(
-        id=uuid.uuid4(), news_item_id=item.id, voice_key=key, language=language_for(item.language),
+        id=uuid.uuid4(), news_item_id=item.id, voice_key=skey, language=language_for(item.language),
         status=PENDING, attempts=0, cost=0.0, created_at=now, updated_at=now,
     ).on_conflict_do_nothing(constraint="uq_news_item_audio_item_voice"))
     cutoff = now - timedelta(seconds=LEASE_S)
+    reset_cutoff = now - timedelta(seconds=RESET_AFTER_S)
     claimed = (await db.execute(
         update(NewsItemAudio)
         .where(
-            NewsItemAudio.news_item_id == item.id, NewsItemAudio.voice_key == key,
-            NewsItemAudio.attempts < MAX_ATTEMPTS,
+            NewsItemAudio.news_item_id == item.id, NewsItemAudio.voice_key == skey,
+            or_(NewsItemAudio.attempts < MAX_ATTEMPTS, NewsItemAudio.updated_at <= reset_cutoff),
             or_(
                 NewsItemAudio.status == PENDING,
                 and_(NewsItemAudio.status == FAILED, NewsItemAudio.updated_at <= now - timedelta(seconds=RETRY_BACKOFF_S)),
@@ -235,32 +276,33 @@ async def request_audio(db: AsyncSession, cliente: Cliente, item: NewsItem, key:
                      or_(NewsItemAudio.voicing_started_at.is_(None), NewsItemAudio.voicing_started_at < cutoff)),
             ),
         )
-        .values(status=VOICING, attempts=NewsItemAudio.attempts + 1, voicing_started_at=now, updated_at=now, error=None)
+        .values(status=VOICING, voicing_started_at=now, updated_at=now, error=None,
+                attempts=case((NewsItemAudio.attempts >= MAX_ATTEMPTS, 1), else_=NewsItemAudio.attempts + 1))
         .returning(NewsItemAudio.id)
         .execution_options(synchronize_session=False)
     )).scalar_one_or_none()
     log_id = None
     if claimed is not None:
-        log_id = uuid.uuid4()
-        db.add(DiscoveryVoicingLog(id=log_id, customer_id=cliente.id, news_item_id=item.id, voice_key=key,
-                                   cost=0.0, created_at=now))
+        log_id = uuid.uuid4()  # the estimated cost is RESERVED now, trued-up when the provider answers
+        db.add(DiscoveryVoicingLog(id=log_id, customer_id=cliente.id, news_item_id=item.id, voice_key=skey,
+                                   cost=reserve, created_at=now))
     await db.commit()
     if claimed is None:  # lost the race (or exhausted): report whatever the winner left
-        row = await _get_row(db, item.id, key)
+        row = await _get_row(db, item.id, skey)
         status, code, retry = _state(row, _utcnow())
         return done(row, status if status != NONE else VOICING, code, retry or POLL_HINT_S)
 
-    task = asyncio.create_task(_voice(claimed, log_id, spoken_text(item), key, language_for(item.language)))
+    task = asyncio.create_task(_voice(claimed, log_id, now, text_, key, reserve))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
-    row = await _get_row(db, item.id, key)
+    row = await _get_row(db, item.id, skey)
     return done(row, VOICING, None, POLL_HINT_S)
 
 
-async def drain() -> None:
+async def drain(timeout: float | None = None) -> None:
     """Wait for in-flight background voicings (tests; graceful shutdown)."""
     if _tasks:
-        await asyncio.gather(*list(_tasks), return_exceptions=True)
+        await asyncio.wait(list(_tasks), timeout=timeout)
 
 
 # ── the paid step ────────────────────────────────────────────────────────────
@@ -273,48 +315,74 @@ def _write_file(audio: bytes) -> str:
     return f"{settings.PUBLIC_BASE_URL}/media/{name}"
 
 
-async def _voice(row_id: uuid.UUID, log_id: uuid.UUID, text: str, key: str, language: str) -> None:
+async def _voice(row_id, log_id, claimed_at: datetime, text_: str, key: str, reserve: float) -> None:
+    token = ai_platform.discovery_own_reservation.set(reserve)
     try:
         async with session_factory() as db:
-            await _voice_with(db, row_id, log_id, text, key)
+            await _voice_with(db, row_id, log_id, claimed_at, text_, key)
     except Exception:  # noqa: BLE001 — a background task must never die silently
         logger.exception("discovery voicing task crashed")
+    finally:
+        ai_platform.discovery_own_reservation.reset(token)
 
 
-async def _voice_with(db: AsyncSession, row_id, log_id, text: str, key: str) -> None:
-    row = await db.get(NewsItemAudio, row_id)
-    log = await db.get(DiscoveryVoicingLog, log_id)
+async def _finish(db: AsyncSession, row_id, claimed_at: datetime, *, cost_add: float = 0.0, **values) -> bool:
+    """Final write, valid only while this task still holds the lease it claimed with (a late
+    finisher whose lease was reclaimed must not overwrite the new owner's state)."""
+    values["updated_at"] = _utcnow()
+    if cost_add:
+        values["cost"] = NewsItemAudio.cost + cost_add
+    result = await db.execute(
+        update(NewsItemAudio)
+        .where(NewsItemAudio.id == row_id, NewsItemAudio.status == VOICING,
+               NewsItemAudio.voicing_started_at == claimed_at)
+        .values(**values).execution_options(synchronize_session=False))
+    await db.commit()
+    return result.rowcount == 1
+
+
+async def _set_log_cost(db: AsyncSession, log_id, cost: float) -> None:
+    await db.execute(update(DiscoveryVoicingLog).where(DiscoveryVoicingLog.id == log_id)
+                     .values(cost=cost).execution_options(synchronize_session=False))
+
+
+async def _voice_with(db: AsyncSession, row_id, log_id, claimed_at: datetime, text_: str, key: str) -> None:
     try:
         audio, cost, timestamps = await ai_platform.synthesize(
-            db, text, key, customer_id=ai_platform.DISCOVERY_SENTINEL)
+            db, text_, key, customer_id=ai_platform.DISCOVERY_SENTINEL)
     except ai_platform.AIBlocked as exc:
-        row.status, row.attempts, row.voicing_started_at = PENDING, max(0, (row.attempts or 1) - 1), None
-        row.error, row.updated_at = exc.code, _utcnow()  # never reached the provider: attempt refunded
-        await db.commit()
+        await _set_log_cost(db, log_id, 0.0)  # never reached the provider: release the reservation
+        await _finish(db, row_id, claimed_at, status=PENDING, voicing_started_at=None, error=exc.code,
+                      attempts=func.greatest(NewsItemAudio.attempts - 1, 0))  # and refund the attempt
         return
     except Exception as exc:  # noqa: BLE001 — provider failure
-        billed = "transport error" in str(exc)  # timeout/drop: the provider may have charged
-        estimate = (len(text) / 1000) * ai_platform._ELEVENLABS_PRICE_PER_1K_CHARS if billed else 0.0
-        row.status, row.voicing_started_at, row.error, row.updated_at = FAILED, None, "synthesis_failed", _utcnow()
-        row.cost = (row.cost or 0.0) + estimate
-        log.cost = estimate
+        billed = isinstance(exc, ai_platform.ProviderTransportError)  # timeout/drop: may have been charged
+        estimate = estimate_cost(text_) if billed else 0.0
+        await _set_log_cost(db, log_id, estimate)  # true-up the reservation
         logger.warning("discovery voicing failed: %s", exc)
-        await db.commit()
+        await _finish(db, row_id, claimed_at, cost_add=estimate, status=FAILED, voicing_started_at=None,
+                      error="synthesis_failed")
         return
-    # Paid for from here on: the ledger is written whatever happens next.
-    log.cost = cost
-    row.cost = (row.cost or 0.0) + cost
+    # Paid for: book it (ledger + row) and COMMIT before anything else can go wrong.
+    await _set_log_cost(db, log_id, cost)
+    await db.execute(update(NewsItemAudio).where(NewsItemAudio.id == row_id)
+                     .values(cost=NewsItemAudio.cost + cost).execution_options(synchronize_session=False))
+    await db.commit()
     try:
-        duration = capsules.real_duration_s(audio, timestamps, text)
+        duration = capsules.real_duration_s(audio, timestamps, text_)
         url = _write_file(audio)
     except Exception as exc:  # noqa: BLE001 — persistence failure
-        row.status, row.voicing_started_at, row.error, row.updated_at = FAILED, None, "storage_failed", _utcnow()
         logger.error("discovery audio could not be stored: %s", exc)
-        await db.commit()
+        await _finish(db, row_id, claimed_at, status=FAILED, voicing_started_at=None, error="storage_failed")
         return
-    row.audio_url, row.duration_s, row.word_timestamps = url, max(1, round(duration)), timestamps
-    row.chars, row.status, row.voicing_started_at, row.error, row.updated_at = len(text), VOICED, None, None, _utcnow()
-    await db.commit()
+    applied = await _finish(db, row_id, claimed_at, audio_url=url, duration_s=max(1, round(duration)),
+                            word_timestamps=timestamps, chars=len(text_), status=VOICED,
+                            voicing_started_at=None, error=None)
+    if not applied:  # lease was reclaimed by someone else: do not leave an orphan file
+        try:
+            capsules.media_path(url).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # ── news <-> capsule link, batched ───────────────────────────────────────────
@@ -332,11 +400,11 @@ async def enrich(db: AsyncSession, cliente: Cliente, items: list[NewsItem]
     key_of = {i.id: voice_key_for(i.language, profile_voice) for i in items}
 
     rows = (await db.execute(select(NewsItemAudio).where(
-        NewsItemAudio.news_item_id.in_(ids), NewsItemAudio.voice_key.in_(set(key_of.values()))))).scalars().all()
+        NewsItemAudio.news_item_id.in_(ids), NewsItemAudio.voice_key.in_({storage_key(k) for k in key_of.values()})))).scalars().all()
     by_item = {(r.news_item_id, r.voice_key): r for r in rows}
     audio: dict[uuid.UUID, NewsAudioOut] = {}
     for item in items:
-        row = by_item.get((item.id, key_of[item.id]))
+        row = by_item.get((item.id, storage_key(key_of[item.id])))
         status, code, retry = _state(row, now)
         if row is not None and status != NONE:
             audio[item.id] = _out(row, status, code, retry, language=cliente, voice=key_of[item.id],

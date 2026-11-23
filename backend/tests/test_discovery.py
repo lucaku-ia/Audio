@@ -32,7 +32,8 @@ pytestmark = pytest.mark.asyncio
 
 
 class FakeTTS:
-    def __init__(self, *, fail: int = 0, delay: float = 0.0, cost: float = 0.1, guard: bool = False):
+    def __init__(self, *, fail: int = 0, delay: float = 0.0, cost: float | None = 0.1, guard: bool = False, exc=None):
+        self.exc = exc
         self.calls: list[tuple[str, str | None, uuid.UUID]] = []
         self.fail, self.delay, self.cost, self.guard = fail, delay, cost, guard
 
@@ -44,8 +45,9 @@ class FakeTTS:
             await asyncio.sleep(self.delay)
         if self.fail > 0:
             self.fail -= 1
-            raise RuntimeError("provider 503")
-        return b"AUDIO", self.cost, [{"word": "w", "start_s": 0.0, "end_s": 7.0}]
+            raise self.exc or RuntimeError("provider 503")
+        cost = self.cost if self.cost is not None else len(text) / 1000 * 0.18
+        return b"AUDIO", cost, [{"word": "w", "start_s": 0.0, "end_s": 7.0}]
 
 
 def _item(topic_key="premier league", *, age_h=1, language="en", cluster_id=None, title="Arsenal win", short="Short text."):
@@ -214,7 +216,7 @@ async def test_item_age_limit(full_db_session, tts):
         r = await _post(c, old)
     assert r.json()["status"] == "blocked" and r.json()["code"] == "discovery_too_old" and tts.calls == []
     # Already voiced audio of an item that has since aged out still plays.
-    db.add(NewsItemAudio(news_item_id=old.id, voice_key="en_voice_female_1", language="en", status="voiced",
+    db.add(NewsItemAudio(news_item_id=old.id, voice_key="default", language="en", status="voiced",
                          audio_url="http://x/media/a.mp3", duration_s=5, attempts=1))
     await db.commit()
     async with _client(db, me) as c:
@@ -304,7 +306,7 @@ async def test_failure_backoff_and_attempt_cap(full_db_session, monkeypatch):
             assert len(tts.calls) == expected_calls
         await _age_row()
         final = (await _post(c, item)).json()
-        assert final["status"] == "failed" and final["retry_after_s"] is None and len(tts.calls) == 3  # cap
+        assert final["status"] == "failed" and final["retry_after_s"] > 3600 and len(tts.calls) == 3  # cap, 24 h reset
     row = (await db.execute(select(NewsItemAudio))).scalar_one()
     assert row.attempts == 3 and row.audio_url is None
 
@@ -312,7 +314,7 @@ async def test_failure_backoff_and_attempt_cap(full_db_session, monkeypatch):
 async def test_stale_lease_is_reclaimed_and_fresh_lease_is_not(full_db_session, tts):
     db = full_db_session
     me, (item,) = await _setup(db)
-    row = NewsItemAudio(news_item_id=item.id, voice_key="en_voice_female_1", language="en", status="voicing",
+    row = NewsItemAudio(news_item_id=item.id, voice_key="default", language="en", status="voicing",
                         attempts=1, voicing_started_at=datetime.now(timezone.utc) - timedelta(minutes=5))
     db.add(row)
     await db.commit()
@@ -470,3 +472,177 @@ async def test_account_export_and_deletion_anonymise_the_ledger(full_db_session,
     log = (await db.execute(select(DiscoveryVoicingLog))).scalar_one()
     assert log.customer_id is None and log.cost == pytest.approx(0.1)  # nothing personal; spend kept
     assert (await db.execute(select(NewsItemAudio))).scalar_one().status == "voiced"  # shared, kept
+
+
+# ── hardening: reservation, locks, in-flight cap, lease token, dedupe ────────
+
+LONG = "x" * 2000  # reserves (and costs) ~$0.36 per voicing
+
+
+@pytest.mark.budget_guard
+async def test_concurrent_burst_on_distinct_items_cannot_exceed_the_ceiling(full_db_session, monkeypatch):
+    monkeypatch.setenv("DISCOVERY_DAILY_CEILING_USD", "1.0")
+    monkeypatch.setenv("DISCOVERY_MAX_VOICINGS_PER_USER_DAY", "100")
+    monkeypatch.setenv("DISCOVERY_MAX_INFLIGHT", "100")
+    tts = FakeTTS(cost=None, delay=0.2, guard=True)  # the in-task guard must not count its own reservation
+    monkeypatch.setattr(ai_platform, "synthesize", tts)
+    db = full_db_session
+    me, items = await _setup(db, n_items=10, short=LONG)
+    others = [await make_customer(db, topic="x") for _ in range(2)]
+    async with _client(db, me, *others, own_sessions=True) as c:
+        results = await asyncio.gather(*[_post(c, i) for i in items])
+        await discovery.drain()
+    codes = [r.json().get("code") for r in results]
+    assert codes.count("discovery_ceiling") >= 7
+    assert 1 <= len(tts.calls) <= 3  # 0.36 each: the third starts below $1.00, the fourth cannot
+    spent = await ai_platform.discovery_spent_today(db)
+    assert spent <= 1.0 + 0.4  # ceiling plus at most one item
+
+
+async def test_concurrent_per_user_rate_limit_is_exact(full_db_session, tts):
+    db = full_db_session
+    me, items = await _setup(db, n_items=15)
+    async with _client(db, me, own_sessions=True) as c:
+        results = await asyncio.gather(*[_post(c, i) for i in items])
+        await discovery.drain()
+    assert sum(1 for r in results if r.json()["status"] == "blocked") == 5
+    assert len(tts.calls) == 10
+    logs = (await db.execute(select(DiscoveryVoicingLog))).scalars().all()
+    assert len(logs) == 10
+
+
+async def test_global_inflight_cap(full_db_session, monkeypatch):
+    monkeypatch.setenv("DISCOVERY_MAX_INFLIGHT", "2")
+    tts = FakeTTS(delay=0.3)
+    monkeypatch.setattr(ai_platform, "synthesize", tts)
+    db = full_db_session
+    me, items = await _setup(db, n_items=6)
+    async with _client(db, me, own_sessions=True) as c:
+        results = await asyncio.gather(*[_post(c, i) for i in items])
+        await discovery.drain()
+    assert len(tts.calls) == 2
+    busy = [r.json() for r in results if r.json()["status"] == "blocked"]
+    assert len(busy) == 4 and {b["code"] for b in busy} == {"discovery_busy"} and all(b["message"] for b in busy)
+
+
+async def test_reservation_is_trued_up_and_transport_errors_stay_billed(full_db_session, monkeypatch):
+    db = full_db_session
+    me, items = await _setup(db, n_items=3, short=LONG)
+    reserve = discovery.estimate_cost(discovery.spoken_text(items[0]))
+    assert reserve > 0.3
+    boom = FakeTTS(fail=1, exc=ai_platform.ProviderTransportError("transport error ReadTimeout"))
+    monkeypatch.setattr(ai_platform, "synthesize", boom)
+    async with _client(db, me) as c:
+        await _post(c, items[0])  # transport error: may have been billed, the estimate stays in the ledger
+        await discovery.drain()
+        monkeypatch.setattr(ai_platform, "synthesize", FakeTTS(fail=1))  # plain provider error: not billed
+        await _post(c, items[1])
+        await discovery.drain()
+        monkeypatch.setattr(ai_platform, "synthesize", FakeTTS(cost=0.05))  # success: true-up to the real cost
+        await _post(c, items[2])
+        await discovery.drain()
+    by_item = {l.news_item_id: l.cost for l in (await db.execute(select(DiscoveryVoicingLog))).scalars().all()}
+    assert by_item[items[0].id] == pytest.approx(reserve)
+    assert by_item[items[1].id] == 0.0
+    assert by_item[items[2].id] == pytest.approx(0.05)
+
+
+async def test_late_finisher_cannot_overwrite_a_reclaimed_lease(full_db_session):
+    db = full_db_session
+    me, (item,) = await _setup(db)
+    claimed = datetime.now(timezone.utc) - timedelta(minutes=40)
+    row = NewsItemAudio(news_item_id=item.id, voice_key="default", language="en", status="voicing", attempts=2,
+                        voicing_started_at=datetime.now(timezone.utc))  # a newer owner holds the lease
+    db.add(row)
+    await db.commit()
+    assert await discovery._finish(db, row.id, claimed, status="voiced", audio_url="http://x/late.mp3") is False
+    await db.refresh(row)
+    assert row.status == "voicing" and row.audio_url is None
+
+
+async def test_exhausted_row_resets_after_24h_and_stale_block_is_not_reported(full_db_session, tts):
+    db = full_db_session
+    me, (item,) = await _setup(db)
+    old = datetime.now(timezone.utc) - timedelta(hours=25)
+    db.add(NewsItemAudio(news_item_id=item.id, voice_key="default", language="en", status="failed", attempts=3,
+                         updated_at=old))
+    await db.commit()
+    async with _client(db, me) as c:
+        assert (await _post(c, item)).json()["status"] == "voicing"
+        await discovery.drain()
+    row = (await db.execute(select(NewsItemAudio))).scalar_one()
+    assert row.status == "voiced" and row.attempts == 1
+    # A refusal left on a row from yesterday is not reported as blocked today.
+    other = _item(title="Other")
+    db.add(other)
+    await db.commit()
+    db.add(NewsItemAudio(news_item_id=other.id, voice_key="default", language="en", status="pending",
+                         error="ai_paused", updated_at=old))
+    await db.commit()
+    async with _client(db, me) as c:
+        assert (await c.get(f"/api/news/{other.id}/audio")).json()["status"] == "none"
+
+
+async def test_voices_sharing_a_provider_voice_are_paid_once(full_db_session, tts):
+    db = full_db_session
+    me, (item,) = await _setup(db)  # both English placeholder keys map to the account default voice
+    async with _client(db, me) as c:
+        a = await _post(c, item, voice="en_voice_female_1")
+        await discovery.drain()
+        b = await _post(c, item, voice="en_voice_male_1")
+        assert b.status_code == 200 and b.json()["status"] == "voiced" and b.json()["url"] == (
+            await c.get(f"/api/news/{item.id}/audio?voice=en_voice_female_1")).json()["url"]
+        assert b.json()["voice"] == "en_voice_male_1" and a.json()["voice"] == "en_voice_female_1"  # key echoed
+    assert len(tts.calls) == 1
+    assert len((await db.execute(select(NewsItemAudio))).scalars().all()) == 1
+
+
+@pytest.mark.budget_guard
+async def test_discovery_spend_does_not_count_against_the_global_ai_budget(full_db_session, monkeypatch):
+    from app.models.instrumentation import AICall
+    monkeypatch.setenv("AI_DAILY_BUDGET_GLOBAL_USD", "1")
+    db = full_db_session
+    me = await make_customer(db, topic="x")
+
+    def _call(customer, cost):
+        return AICall(call_id=uuid.uuid4(), prompt="synthesize", version="v1", purpose="synthesize", model="m",
+                      provider="elevenlabs", characters=1, cost=cost, latency_ms=1,
+                      context={"customer_id": str(customer)}, creado_en=datetime.now(timezone.utc))
+
+    db.add(_call(ai_platform.DISCOVERY_SENTINEL, 5.0))
+    await db.commit()
+    await ai_platform.guard_paid_call(db, me.id, "x", emit=False)  # discovery's $5 is not the customers' budget
+    db.add(_call(me.id, 5.0))
+    await db.commit()
+    with pytest.raises(ai_platform.BudgetExceededError):
+        await ai_platform.guard_paid_call(db, me.id, "x", emit=False)
+
+
+# ── listen_source ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("capsule_status,source,ready", [
+    ("voiced", "capsule", True), ("failed", "discovery", False), ("blocked", "discovery", False),
+    ("pending", "discovery", False), ("voicing", "discovery", False), (None, "discovery", False),
+])
+async def test_listen_source_follows_the_related_capsule_state(full_db_session, tts, capsule_status, source, ready):
+    db = full_db_session
+    me = await make_customer(db, topic="Premier League")
+    item = _item("premier league")
+    db.add(item)
+    await db.commit()
+    await _capsule(db, me, "Premier League", audio_status=capsule_status)
+    async with _client(db, me) as c:
+        one = (await c.get(f"/api/news/{item.id}")).json()
+        listed = (await c.get("/api/news?scope=all")).json()["items"][0]
+    for body in (one, listed):
+        assert body["listen_source"] == source and body["listen_capsule_ready"] is ready
+        assert body["related_capsule"] is not None
+
+
+async def test_listen_source_is_discovery_without_a_related_capsule(full_db_session, tts):
+    db = full_db_session
+    me, (item,) = await _setup(db)
+    async with _client(db, me) as c:
+        body = (await c.get(f"/api/news/{item.id}")).json()
+    assert body["related_capsule"] is None and body["listen_source"] == "discovery"
+    assert body["listen_capsule_ready"] is False
