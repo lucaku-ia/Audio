@@ -710,8 +710,8 @@ final class OnboardingChatFlow: ObservableObject {
 
     private func askTopics() async {
         await say("What do you want to follow? Type it, or tap the mic and say it. "
-                  + "A team, a company, a city, a person, a market, a league, an illness, "
-                  + "a court case \u{2014} anything you would want someone to keep an eye on for you.")
+                  + "A team, a company, a city, a person, a market, a league \u{2014} "
+                  + "anything you would want someone to keep an eye on for you.")
         await say("Not sure? Tap Guide me and I'll walk you through it.", delay: 0.5)
         prompt = .start
     }
