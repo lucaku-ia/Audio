@@ -525,8 +525,18 @@ final class OnboardingChatFlow: ObservableObject {
             await greet()
             await recordConsentSilently()
         case .interests, .requests:
-            await greet()
-            await askTopics()
+            // Someone coming back mid-onboarding already follows things. The
+            // cold open used to run anyway: "Let's set up your daily news
+            // together" and "What do you want to follow?", under a button
+            // offering to finish. The button was right -- the account really
+            // did have topics -- and the conversation above it was pretending
+            // otherwise, which is what made the screen look broken.
+            if vm.activeRequestCount > 0 {
+                await resumeTopics()
+            } else {
+                await greet()
+                await askTopics()
+            }
         case .delivery:
             await say("Welcome back. When do you want it ready each day?")
             prompt = .time
@@ -542,6 +552,17 @@ final class OnboardingChatFlow: ObservableObject {
         let first = vm.nombre.split(separator: " ").first.map(String.init) ?? ""
         let hello = first.isEmpty ? "Hi!" : "Hi \(first)!"
         await say("\(hello) I'm Lucaku. Let's set up your daily news together. It takes about a minute.")
+    }
+
+    /// The opening for someone who already follows something.
+    private func resumeTopics() async {
+        let first = vm.nombre.split(separator: " ").first.map(String.init) ?? ""
+        let hello = first.isEmpty ? "Welcome back!" : "Welcome back, \(first)!"
+        let count = vm.activeRequestCount
+        let topics = count == 1 ? "1 topic" : "\(count) topics"
+        await say("\(hello) You already follow \(topics).")
+        await say("Add anything else you want to hear about, or tap I'm done with topics.")
+        prompt = .start
     }
 
     private func askTopics() async {
