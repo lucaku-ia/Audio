@@ -2,18 +2,34 @@ import SwiftUI
 
 // MARK: - Your news (3.3 - 3.5, 3.7)
 
-/// "Your news": header, then one collapsible card per day (newest day first).
+/// "Your news" as `List` sections, not a hand-built stack.
+///
+/// It used to be a VStack of rows inside Home's ScrollView, each row a Button
+/// carrying its own `DragGesture` through `simultaneousGesture`. That could
+/// not be made to behave: a simultaneous drag recogniser stops the scroll
+/// view cancelling the button's press, so a touch that scrolled still fired
+/// the button on lift-off -- the list felt sticky, and flicks landed on
+/// stories nobody meant to open. A swipe to the right, which reveals
+/// nothing, was indistinguishable from a mis-tap for the same reason.
+///
+/// `List` + `NavigationLink` + `.swipeActions` is the same interaction with
+/// Apple's own touch arbitration behind it. The link matters as much as the
+/// list: a `Button` in a list row still fires on lift-off when nothing claims
+/// the horizontal pan, which is why a right-swipe kept opening the story even
+/// after the drag gesture was removed. A `NavigationLink` goes through the
+/// cell's selection instead, and a pan cancels a selection.
 struct NewsSectionView: View {
     @ObservedObject var store: NewsStore
-    var onOpen: (NewsStory) -> Void
 
     var body: some View {
         if !store.feed.isEmpty {
-            VStack(alignment: .leading, spacing: LucakuSpacing.sp6) {
+            Section {
+                EmptyView()
+            } header: {
                 header
-                ForEach(store.groups) { group in
-                    NewsDayCard(group: group, store: store, onOpen: onOpen)
-                }
+            }
+            ForEach(store.groups) { group in
+                NewsDaySection(group: group, store: store)
             }
         }
     }
@@ -24,9 +40,11 @@ struct NewsSectionView: View {
                 Text("Your news")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(LucakuColor.textPrimary)
+                    .textCase(nil)
                 Text(subtitle)
                     .font(LucakuTypography.footnote)
                     .foregroundStyle(LucakuColor.textSecondary)
+                    .textCase(nil)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -37,23 +55,36 @@ struct NewsSectionView: View {
                     Text("Mark all read")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(LucakuColor.textPrimary)
+                        .textCase(nil)
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(.top, LucakuSpacing.sp6)
+        .padding(.bottom, 4)
+        .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
+                                  bottom: 0, trailing: LucakuSpacing.sp4))
     }
 
     private var subtitle: String {
         let lead = store.unreadCount > 0 ? "\(store.unreadCount) unread" : "All caught up"
-        return "\(lead) · newest day first · swipe left to mark read or unread"
+        // Say so when the feed is not in the language that was asked for.
+        // Silence here is what made switching to Spanish look like it did
+        // nothing: the setting had saved, there just was not any Spanish
+        // written for these topics yet.
+        if store.servedOtherLanguage {
+            return "\(lead) · shown in English until your topics are written in Spanish"
+        }
+        return "\(lead) · newest day first · swipe either way to mark read"
     }
 }
 
-private struct NewsDayCard: View {
+/// One day of stories: a pinned header and its rows, as a real `Section` so
+/// the list owns the scrolling.
+private struct NewsDaySection: View {
     let group: NewsDayGroup
     @ObservedObject var store: NewsStore
-    var onOpen: (NewsStory) -> Void
 
     private var isOpen: Bool { !store.collapsedDays.contains(group.dayOffset) }
     private var isExpanded: Bool { store.expandedDays.contains(group.dayOffset) }
@@ -63,20 +94,32 @@ private struct NewsDayCard: View {
     private var hiddenCount: Int { max(0, group.stories.count - NewsStore.storiesPerDay) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            dayHeader
+        Section {
             if isOpen {
                 ForEach(visible) { story in
-                    Divider().overlay(LucakuColor.borderSoft)
-                    NewsRowView(
-                        story: story,
-                        isRead: store.isRead(story),
-                        onOpen: { onOpen(story) },
-                        onToggleRead: { withAnimation(LucakuMotion.house) { store.toggleRead(story) } }
-                    )
+                    let read = store.isRead(story)
+                    NewsRowView(story: story, isRead: read)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: LucakuSpacing.sp4))
+                        .listRowBackground(LucakuColor.surface)
+                        // Both edges, and the leading one is not decoration:
+                        // a list row still turns a horizontal pan into a tap
+                        // when that edge has no action, which is what kept
+                        // opening the story on a right-swipe. Declaring an
+                        // action makes the system's own swipe recogniser
+                        // claim the gesture instead. Read/unread on the
+                        // leading edge is also what Mail does.
+                        //
+                        // No full swipe on the leading edge: a right-swipe is
+                        // usually a mis-swipe, so it reveals the button and
+                        // waits rather than acting on its own.
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            readButton(for: story, isRead: read)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            readButton(for: story, isRead: read)
+                        }
                 }
                 if hiddenCount > 0 {
-                    Divider().overlay(LucakuColor.borderSoft)
                     Button {
                         withAnimation(LucakuMotion.house) { store.toggleExpanded(group.dayOffset) }
                     } label: {
@@ -87,16 +130,27 @@ private struct NewsDayCard: View {
                         }
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(LucakuColor.textPrimary)
-                        .padding(.horizontal, LucakuSpacing.sp4)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4, bottom: 0, trailing: LucakuSpacing.sp4))
+                    .listRowBackground(LucakuColor.surface)
                 }
             }
+        } header: {
+            dayHeader
         }
-        .background(LucakuColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: LucakuRadius.card, style: .continuous))
+    }
+
+    private func readButton(for story: NewsStory, isRead: Bool) -> some View {
+        Button {
+            withAnimation(LucakuMotion.house) { store.toggleRead(story) }
+        } label: {
+            Label(isRead ? "Unread" : "Read",
+                  systemImage: isRead ? "envelope.badge" : "envelope.open")
+        }
+        .tint(isRead ? LucakuColor.textTertiary : LucakuColor.textSecondary)
     }
 
     private var dayHeader: some View {
@@ -131,55 +185,33 @@ private struct NewsDayCard: View {
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
                     .frame(width: 44, height: 44)
             }
+            .textCase(nil)
             .padding(.leading, LucakuSpacing.sp4)
             .padding(.trailing, LucakuSpacing.sp2)
-            .frame(minHeight: 60)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
         .accessibilityHint(isOpen ? "Collapses this day" : "Expands this day")
     }
 }
 
 // MARK: - Story row
 
-/// A story row: 72 pt thumbnail, category pill and time, 2-line title, 2-line
-/// summary, an unread dot, and a swipe-left action that toggles read / unread.
+/// A story row: 72 pt thumbnail, category pill and time, 2-line title, 3-line
+/// summary, an unread dot. It owns no gestures -- the enclosing `List` owns
+/// the tap and the swipe.
 struct NewsRowView: View {
     let story: NewsStory
     let isRead: Bool
-    var onOpen: () -> Void
-    var onToggleRead: () -> Void
-
-    @State private var dx: CGFloat = 0
-    @State private var tracking = false
-    /// True from the moment a drag is recognised until shortly after it
-    /// ends. SwiftUI delivers the button's tap on touch-up even when the
-    /// finger has travelled, so without this a swipe in either direction
-    /// opened the story: swiping right, where there is nothing to reveal,
-    /// looked exactly like a mis-tap.
-    @State private var swiping = false
-    /// Set when the first movement of a touch is mostly vertical. That touch
-    /// then belongs to the scroll view and this gesture ignores the rest of
-    /// it, instead of re-testing every frame and grabbing the list halfway
-    /// through a flick.
-    @State private var scrolling = false
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            swipeBackground
-            Button {
-                guard !swiping else { return }
-                onOpen()
-            } label: { rowContent }
-                .buttonStyle(.plain)
-                .background(LucakuColor.surface)
-                .offset(x: dx)
-                .simultaneousGesture(swipe)
-        }
-        .clipped()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(isRead ? "" : "Unread. ")\(story.category.label). \(story.title)")
+        // A link, not a Button: see NewsSectionView. NewsDetailView marks the
+        // story read when it appears, so opening it needs no callback here.
+        NavigationLink(value: story) { rowContent }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(isRead ? "" : "Unread. ")\(story.category.label). \(story.title)")
     }
 
     private var rowContent: some View {
@@ -206,10 +238,9 @@ struct NewsRowView: View {
                     .foregroundStyle(isRead ? LucakuColor.textSecondary : LucakuColor.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                // Three lines, not two: the summary is now a whole sentence
+                // Three lines, not two: the summary is a whole sentence
                 // (<=110 chars) rather than a 70-char fragment, and clipping
-                // it here would put back the trailing-off this was meant to
-                // remove.
+                // it here would put back the trailing-off this removed.
                 Text(story.summary)
                     .font(.system(size: 14))
                     .foregroundStyle(LucakuColor.textSecondary)
@@ -219,67 +250,19 @@ struct NewsRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 12)
-        .padding(.leading, 22)
-        .padding(.trailing, LucakuSpacing.sp4)
+        .padding(.leading, 8)
         .overlay(alignment: .topLeading) {
             Circle()
                 .fill(LucakuColor.primaryFill)
                 .frame(width: 9, height: 9)
-                .padding(.leading, 7)
                 .padding(.top, 44)
+                .padding(.leading, -7)
                 .opacity(isRead ? 0 : 1)
         }
         .contentShape(Rectangle())
     }
-
-    private var swipeBackground: some View {
-        HStack(spacing: 6) {
-            Image(systemName: isRead ? "envelope.badge" : "envelope.open")
-                .font(.system(size: 17, weight: .semibold))
-            Text(isRead ? "Mark unread" : "Mark read")
-                .font(.system(size: 13, weight: .bold))
-        }
-        .foregroundStyle(Color.white)
-        .padding(.trailing, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-        .background(isRead ? Color(red: 0x63 / 255, green: 0x63 / 255, blue: 0x66 / 255) : Color(red: 0x48 / 255, green: 0x48 / 255, blue: 0x4A / 255))
-        .opacity(min(1, Double(-dx) / 60))
-    }
-
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 18)
-            .onChanged { value in
-                guard !scrolling else { return }
-                if !tracking {
-                    // Decide once, on the first movement that clears the
-                    // threshold, and stand down for the rest of this touch if
-                    // it was a scroll. Re-deciding every frame let a vertical
-                    // flick turn into a swipe partway down the screen.
-                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else {
-                        scrolling = true
-                        return
-                    }
-                    tracking = true
-                    swiping = true
-                }
-                dx = max(-130, min(0, value.translation.width))
-            }
-            .onEnded { _ in
-                let commit = tracking && dx < -70
-                tracking = false
-                scrolling = false
-                withAnimation(.easeOut(duration: 0.25)) { dx = 0 }
-                if commit { onToggleRead() }
-                // Cleared after the button has had its chance to fire, so the
-                // tap that ends a swipe is swallowed rather than opening the
-                // story.
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 120_000_000)
-                    swiping = false
-                }
-            }
-    }
 }
+
 
 // MARK: - News story (3.6)
 

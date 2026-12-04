@@ -429,15 +429,20 @@ place: `app/db/migraciones.py` has a declarative `COLUMNAS_ESPERADAS` list of
 `(table, column, sql_type)` applied as idempotent `ALTER TABLE` statements, and an
 `INDICES_ESPERADAS` list of `(table, index_name, CREATE INDEX statement)` applied the
 same idempotent, check-then-create way, and an `ANCHOS_ESPERADOS` list of
-`(table, column, new_length)` for **widening** an existing `VARCHAR`. All three run
-after `create_all()`.
+`(table, column, new_length)` for **widening** an existing `VARCHAR`, and a
+`VALORES_ESPERADOS`-style `VALORES_ENUM_ESPERADOS` list of `(enum type, value)`
+for adding a value to an existing Postgres `ENUM`. All four run after
+`create_all()`.
 
 **Any time you add a column to an existing model, add a row to `COLUMNAS_ESPERADAS`;
 any time you add a constraint or index to an existing table, add a row to
 `INDICES_ESPERADAS`; any time you raise a `String(n)` on an existing model, add a row
-to `ANCHOS_ESPERADOS`,** in the same commit — or the next deploy will crash (missing
+to `ANCHOS_ESPERADOS`; any time you add a member to an enum on an existing model,
+add a row to `VALORES_ENUM_ESPERADOS`,** in the same commit — or the next deploy will crash (missing
 column), silently not enforce what you added (missing index/constraint), or fail on
-the first oversized write with `StringDataRightTruncationError` (unwidened varchar).
+the first oversized write with `StringDataRightTruncationError` (unwidened varchar),
+or fail on the first row using the new member with `InvalidTextRepresentation`
+(unextended enum). Enum values are add-only: Postgres has no `DROP VALUE`.
 Brand-new tables don't need an entry in any list — `create_all()` already creates them
 complete. `ANCHOS_ESPERADOS` only ever widens: it skips a column that is already at
 least that wide, because shrinking would truncate rows already stored.
@@ -1346,6 +1351,29 @@ failed, the Simulator showed: the card growing by six new cities, the selected
 chip surviving the page change, "More ideas" disappearing once all twelve were
 shown, and the failure producing one honest error, a named list of what did not
 save, and an offer to retry.
+
+## Two-host episodes ("dialogue" narration style)
+
+`NarrationStyle.dialogue` makes an episode sound like two people talking rather than one person reading. It is one style among the existing four, selectable in onboarding and in Delivery & voice.
+
+**The script carries the structure.** `write_block` appends `_DIALOGUE_FORMAT` to its system prompt for this style only, naming the two hosts after the voices that will actually speak them (`Valentina` and `Andrés` for `es`), and requires every turn to start on its own line as `Name: what they say`. The rules are deliberately restrictive — short alternating turns, the second host asks what it means, every fact still from the findings, no chit-chat, no stage directions — because the failure mode of "make it conversational" is padding, and padding is what the listener is paying for in seconds.
+
+**The labels are load-bearing, not decoration.** `app/services/dialogue.py` parses them to decide which voice says which line:
+
+- `parse_turns` returns `[]` unless the script is a conversation *throughout*: two or more turns, exactly two distinct speakers, and no prose before the first label. Half a dialogue voiced as a dialogue is worse than none. The label pattern is narrow enough that `In other news:` and `9:30` are not speakers.
+- `assign_voices` maps speakers to voices by **order of appearance**, not by name, so the writer's choice of names cannot break the mapping. Whoever speaks first gets the customer's own voice; the other gets `voices.co_host_key(...)`, which is simply the other voice in the same language (each language's catalogue is a pair).
+
+**Synthesis.** `ai_platform.synthesize` is now a dispatcher: a script with turns is voiced one turn at a time by `_synthesize_one` and joined with `dialogue.concat_mp3` (the later parts' ID3/Xing containers stripped, the same way the episode file is built); anything else takes the single-voice path with its body unchanged. Word timestamps are offset by the running duration of the preceding turns, so the Player's highlighting stays in sync across speaker changes. **The return shape is identical either way, so no caller knows which happened** — `capsules._voice_one` was not touched.
+
+**Cost is unchanged; request count is not.** ElevenLabs bills per character and the turns are the same characters as the whole script, so a two-host block costs what a one-host block costs. It does make one HTTP request per turn instead of one per block.
+
+**When the model does not comply** — no labels in the script — `parse_turns` returns `[]`, the block is voiced by one voice, and the episode is still correct. That is a silent downgrade of something the customer explicitly chose, so `write_block` logs a warning naming the `request_id`.
+
+## First episode: always now
+
+`POST /api/onboarding/confirm` generates the first episode immediately, whatever delivery time was chosen. The daily schedule starts from the next occurrence of that time.
+
+This used to branch on the clock: a delivery time more than 60 minutes away took a `scheduled` path and waited for `app.services.scheduler`'s ticker to create the job at T-60. For someone finishing onboarding at 11pm having picked 7am, that is an eight-hour wait before the app contains anything at all — on the screen where they decide whether the product does anything. The `scheduled` path is gone from this endpoint; `ConfirmationOut.path` is always `on_demand`. It costs one extra episode per customer, once.
 
 ## News feed
 

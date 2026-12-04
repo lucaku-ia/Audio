@@ -129,3 +129,29 @@ __all__ = [
     "VoiceOption", "VOICE_CATALOGUE", "voices_for", "is_allowed_voice", "default_voice_key",
     "resolve_voice", "provider_voice_id", "catalogue_out", "DEFAULT_LANGUAGE", "normalize_language",
 ]
+
+
+def co_host_key(voice: str | None, language: str | None = None) -> str:
+    """The second voice for a two-person episode: the other voice in the same
+    language as `voice`.
+
+    A dialogue needs two voices and a Profile only stores one, so the co-host
+    is derived rather than configured. Each language's catalogue is a pair, so
+    "the other one" is well defined; if a language ever has one voice, this
+    returns that voice and the episode is simply read by one person.
+    """
+    # The voice names its own language, so a caller that only has the voice
+    # (synthesize does) need not plumb the language through to get here.
+    known = _find(voice)
+    options = voices_for(language or (known.language if known else None))
+    host = known or options[0]
+    for option in options:
+        if option.key != host.key:
+            return option.key
+    return host.key
+
+
+def display_name(voice: str | None, language: str | None = None) -> str:
+    """The name a host is called by in a dialogue script and its transcript."""
+    option = _find(voice) or voices_for(language)[0]
+    return option.label

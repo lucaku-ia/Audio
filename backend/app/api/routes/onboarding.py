@@ -307,14 +307,17 @@ async def confirm(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    First-episode scheduling rule — PRD §5. Let T be the chosen delivery time
-    today and `now` the confirmation moment:
-    - If T - now >= 60 min: scheduled normally, delivers today at T. No job
-      is created here — app.services.scheduler's own ticker creates the
-      GenerationJob itself at T-60, same as it does for every other customer
-      (see that module), so nothing extra to trigger from this endpoint.
-    - Otherwise: an on-demand job starts now with a 60-minute target; the
-      next episode is scheduled for T tomorrow.
+    First-episode rule: the first episode is ALWAYS generated now, whatever
+    delivery time was chosen. The daily schedule starts from the next
+    occurrence of T.
+
+    This used to depend on the clock — T more than 60 minutes away meant
+    waiting for the scheduler's own ticker to create the job at T-60. For
+    someone who just finished onboarding at 11pm and picked 7am, that is an
+    eight-hour wait before the app has anything in it at all, on the one
+    screen where they are most likely to decide the product does nothing.
+    They have just told us what they want to hear; the answer should not be
+    "tomorrow". Generating now costs one extra episode per customer, once.
 
     Defect fix (first-run blocking bug): the on-demand branch below used to
     be the deferred half of this endpoint (see module docstring's original
@@ -350,25 +353,21 @@ async def confirm(
         hour=perfil.delivery_time.hour, minute=perfil.delivery_time.minute, second=0, microsecond=0
     )
 
-    minutes_until = (t_today - now_local).total_seconds() / 60
-
     state = await _get_or_create_state(db, cliente)
     await _transition_step(db, cliente, state, OnboardingStep.confirm)
 
-    if minutes_until >= 60:
-        path = "scheduled"
-        message = msg("onboarding_first_episode_scheduled", cliente, time=t_today.strftime('%H:%M'))
-        eta = t_today
-    else:
-        path = "on_demand"
-        eta = now_local + timedelta(minutes=60)
-        message = msg("onboarding_first_episode_on_demand", cliente,
-                      eta=eta.strftime('%H:%M'), time=t_today.strftime('%H:%M'))
+    # Always on demand, always now. `t_today` is only used to tell them when
+    # the daily one lands from here on: today if that time has not passed
+    # yet, otherwise tomorrow.
+    path = "on_demand"
+    eta = now_local + timedelta(minutes=60)
+    next_daily = t_today if t_today > now_local else t_today + timedelta(days=1)
+    message = msg("onboarding_first_episode_on_demand", cliente,
+                  eta=eta.strftime('%H:%M'), time=next_daily.strftime('%H:%M'))
 
     await db.commit()
 
-    if path == "on_demand":
-        asyncio.create_task(_trigger_first_episode_in_background(cliente.id))
+    asyncio.create_task(_trigger_first_episode_in_background(cliente.id))
 
     return ConfirmationOut(
         message=message, path=path, first_episode_eta=eta,
