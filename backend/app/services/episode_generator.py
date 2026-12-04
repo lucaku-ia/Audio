@@ -1004,6 +1004,7 @@ async def run_generation(
                 customer_id=cliente.id,
                 request_id=req.id,
                 previously_told=previously_told,
+                voice_id=voice_id,  # names the hosts when style is "dialogue"
             )
             blocks.append({"request": req, "result": block_result})
             writing_cost += block_result.cost

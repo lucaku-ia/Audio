@@ -58,7 +58,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import config as ai_config
-from app.core.voices import provider_voice_id
+from app.core.voices import co_host_key, display_name, provider_voice_id
+from app.services import dialogue
 
 from app.models.instrumentation import AICall
 from app.services import findings_store
@@ -560,7 +561,25 @@ _STYLE_DESCRIPTIONS = {
     "news": "a neutral, concise news-brief voice — just the facts, no personality",
     "story": "a narrative, storytelling voice that gives context and builds a small arc",
     "casual": "a casual, conversational voice, like a knowledgeable friend catching you up",
+    "dialogue": "two hosts talking it through together, like a short podcast segment",
 }
+
+# Appended to the writing prompt for "dialogue" only. The format is load-bearing,
+# not decoration: app.services.dialogue parses these labels to decide which voice
+# says which line, and a script without them is voiced by one person.
+_DIALOGUE_FORMAT = """
+
+This segment is a conversation between two hosts, {host} and {co_host}. Write it as one, and format every line as:
+
+{host}: what they say
+{co_host}: what they say
+
+Rules for the conversation:
+- Start each turn on its own line with the speaker's name and a colon. Never write a label anywhere else, and never use a name other than those two.
+- Alternate. Short turns, one or two sentences each: people interrupt and build on each other, they do not deliver paragraphs.
+- {host} leads -- opens, carries the facts, closes. {co_host} is the one who asks what it means, pushes back, or draws out the consequence.
+- It is still a briefing. Every fact comes from the findings. No chit-chat opening, no "great question", no sign-off banter, no invented personal anecdotes, and neither host may know anything the findings do not say.
+- No stage directions, no laughter, no sound effects. Only what is spoken."""
 
 RESEARCH_TOPIC_SYSTEM = """You research one topic for a daily briefing. You do not write the briefing — another step does that. Your only job is to establish what is true and new, as plainly as possible.
 
@@ -740,6 +759,7 @@ async def write_block(
     customer_id: uuid.UUID,
     request_id: uuid.UUID,
     previously_told: list[str] | None = None,
+    voice_id: str | None = None,
 ) -> BlockResult:
     """
     write_block — turns already-gathered Findings into this listener's spoken
@@ -777,6 +797,13 @@ async def write_block(
         language=language_name,
         word_target=_DEPTH_WORDS[depth],
     )
+    if style == "dialogue":
+        # The hosts are named after the voices that will actually speak them,
+        # so the transcript reads as the episode sounds.
+        system += _DIALOGUE_FORMAT.format(
+            host=display_name(voice_id, language),
+            co_host=display_name(co_host_key(voice_id, language), language),
+        )
 
     findings_json = json.dumps(
         [f.model_dump() for f in findings.findings], ensure_ascii=False, indent=2
@@ -810,6 +837,13 @@ async def write_block(
     )
     result.cost = cost
     result.sources = _resolve_sources(result.sources, findings.sources)
+    if style == "dialogue" and result.script.strip() and not dialogue.parse_turns(result.script):
+        # Not fatal -- synthesize falls back to one voice and the episode is
+        # still correct -- but the customer asked for two hosts and will get
+        # one, silently, so it must not be invisible.
+        logger.warning(
+            "write_block: style=dialogue but the script has no speaker turns; "
+            "it will be voiced by a single voice (request_id=%s)", request_id)
     return result
 
 
@@ -1199,7 +1233,51 @@ async def synthesize(
     with_timestamps: bool = True,
 ) -> tuple[bytes, float, list[dict] | None]:
     """
-    Text-to-speech for one script (a block, or the whole assembled episode).
+    Text-to-speech for one script, in one voice or two.
+
+    A script written as a conversation -- speaker labels at the start of each
+    turn, see app.services.dialogue -- is voiced turn by turn, alternating
+    between the customer's voice and its co-host, and joined into one file.
+    Anything else takes the single-voice path below, unchanged. The return
+    shape is identical either way, so no caller has to know which happened.
+
+    The dialogue path costs the same: ElevenLabs bills per character, and the
+    turns together are the same characters as the whole script. It does make
+    one HTTP request per turn instead of one per block.
+    """
+    turns = dialogue.parse_turns(text)
+    if len(turns) < 2:
+        return await _synthesize_one(
+            db, text, voice_id, customer_id, request_id, episode_id, with_timestamps)
+
+    voices = dialogue.assign_voices(turns, voice_id, co_host_key(voice_id))
+    parts: list[bytes] = []
+    words: list[dict] = []
+    total_cost = 0.0
+    offset = 0.0
+    for speaker, line in turns:
+        audio, cost, timings = await _synthesize_one(
+            db, line, voices[speaker], customer_id, request_id, episode_id, with_timestamps)
+        total_cost += cost
+        parts.append(audio)
+        words += dialogue.shift_timestamps(timings, offset)
+        offset += dialogue.part_duration_s(audio, timings)
+    logger.info("synthesize: voiced %d turns by %d speakers as a dialogue",
+                len(turns), len(voices))
+    return dialogue.concat_mp3(parts), total_cost, (words if with_timestamps else None)
+
+
+async def _synthesize_one(
+    db: AsyncSession,
+    text: str,
+    voice_id: str | None,
+    customer_id: uuid.UUID,
+    request_id: uuid.UUID | None = None,
+    episode_id: uuid.UUID | None = None,
+    with_timestamps: bool = True,
+) -> tuple[bytes, float, list[dict] | None]:
+    """
+    One voice, one request. Text-to-speech for one script (a block, or the whole assembled episode).
     Returns (raw audio bytes (mp3), cost, word_timestamps) — cost is the same
     value logged on the AICall row below, returned directly rather than making
     the Generator query AICall back out to attribute it to the voicing

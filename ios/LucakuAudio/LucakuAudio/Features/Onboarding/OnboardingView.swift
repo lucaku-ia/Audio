@@ -572,6 +572,7 @@ final class OnboardingChatFlow: ObservableObject {
         case .news: return "Straight news"
         case .story: return "Story"
         case .casual: return "Conversational"
+        case .dialogue: return "Two hosts"
         }
     }
 
@@ -2435,6 +2436,7 @@ private struct StyleCard: View {
         case .news: return "Neutral and concise, just the facts"
         case .story: return "Narrative, with context and a bit of an arc"
         case .casual: return "Like a friend catching you up"
+        case .dialogue: return "Two people talking it through, like a podcast"
         }
     }
 
@@ -2453,6 +2455,8 @@ private struct StyleCard: View {
             return "“For the third meeting running, the Bank of the Republic sat on its hands — rates stay at 9.25%, and the pressure is building.”"
         case .casual:
             return "“No change on rates again — still 9.25%. That's three meetings in a row now.”"
+        case .dialogue:
+            return "“— Rates held at 9.25%, third meeting running.\n— Third? So they're not moving before the new year.”"
         }
     }
 

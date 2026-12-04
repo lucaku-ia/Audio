@@ -144,8 +144,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Tu primer episodio llega hoy a las {time}, y todos los días después.",
     },
     "onboarding_first_episode_on_demand": {
-        "en": "Your first episode will be ready by {eta} (about an hour from now). From tomorrow, every day at {time}.",
-        "es": "Tu primer episodio estará listo a las {eta} (en cerca de una hora). Desde mañana, todos los días a las {time}.",
+        "en": "Your first episode is being made now and will be ready by {eta}. After that, every day at {time}.",
+        "es": "Tu primer episodio se está creando ahora y estará listo a las {eta}. Después, todos los días a las {time}.",
     },
     # Home suggestions
     "home_because_you_follow": {

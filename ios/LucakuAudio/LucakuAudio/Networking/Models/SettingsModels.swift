@@ -5,12 +5,16 @@ import Foundation
 // guessed. Backing model: backend/app/models/profile.py (`Profile`,
 // `NarrationStyle`, `Language`).
 
-/// Mirrors `app.models.profile.NarrationStyle` — the only three values the
-/// backend enum accepts.
+/// Mirrors `app.models.profile.NarrationStyle` — the only values the backend
+/// enum accepts.
 enum NarrationStyle: String, Codable, CaseIterable, Identifiable {
     case news
     case story
     case casual
+    /// Two hosts, voiced by two voices. The writer formats the script as a
+    /// conversation and the backend voices each turn separately — see
+    /// backend/app/services/dialogue.py.
+    case dialogue
 
     var id: String { rawValue }
 
@@ -20,6 +24,7 @@ enum NarrationStyle: String, Codable, CaseIterable, Identifiable {
         case .news: return "News"
         case .story: return "Story"
         case .casual: return "Casual"
+        case .dialogue: return "Two hosts"
         }
     }
 
@@ -30,6 +35,7 @@ enum NarrationStyle: String, Codable, CaseIterable, Identifiable {
         case .news: return "Straight news"
         case .story: return "Story"
         case .casual: return "Conversational"
+        case .dialogue: return "Two hosts"
         }
     }
 
@@ -39,6 +45,7 @@ enum NarrationStyle: String, Codable, CaseIterable, Identifiable {
         case .news: return "Neutral and concise, just the facts"
         case .story: return "Narrative, with context and a bit of an arc"
         case .casual: return "Like a friend catching you up"
+        case .dialogue: return "Two people talking it through, like a podcast"
         }
     }
 }
