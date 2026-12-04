@@ -6,6 +6,13 @@ import SwiftUI
 // narration style, language, delivery time / timezone, max length).
 
 struct DeliverySettingsPage: View {
+    /// The stored value is a catalogue key ("valentina"), not something to
+    /// show anyone.
+    static func voiceName(_ id: String) -> String {
+        InterestsViewModel.Voice.catalogue.first { $0.id == id }?.name
+            ?? InterestsViewModel.Voice.catalogue.first?.name ?? "Default"
+    }
+
     @ObservedObject var viewModel: SettingsViewModel
     @EnvironmentObject private var session: SessionStore
     @State private var showTimeWheel = false
@@ -87,17 +94,25 @@ struct DeliverySettingsPage: View {
                     }
                 }
                 ProfileCardDivider(inset: 52)
-                ProfileCardRow(title: "Voice ID", symbol: "waveform") {
-                    TextField("Not set", text: $viewModel.voiceId)
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .font(.system(size: 17))
-                        .foregroundStyle(LucakuColor.textSecondary)
-                        .frame(maxWidth: 170)
+                // Was a free-text "Voice ID" field with the note "There's no
+                // voice catalogue yet. Enter a voice ID directly if you have
+                // one." That is a developer control: nobody using the app
+                // knows what a voice id is, and the catalogue it says does
+                // not exist has existed for a while -- onboarding has been
+                // offering Valentina and Andres by name the whole time.
+                ProfileCardRow(title: "Voice", symbol: "waveform") {
+                    Menu {
+                        Picker("Voice", selection: $viewModel.voiceId) {
+                            ForEach(InterestsViewModel.Voice.catalogue, id: \.id) { voice in
+                                Text(voice.name).tag(voice.id)
+                            }
+                        }
+                    } label: {
+                        menuLabel(Self.voiceName(viewModel.voiceId))
+                    }
                 }
             }
-            ProfileNote(text: "There's no voice catalogue yet. Enter a voice ID directly if you have one.")
+            ProfileNote(text: "The voice that reads your episode.")
 
             ProfileSectionLabel(text: "Language")
             ProfileCard {
