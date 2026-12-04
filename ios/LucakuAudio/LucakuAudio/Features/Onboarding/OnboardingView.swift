@@ -282,14 +282,14 @@ struct OnboardingView: View {
 /// and the glue between the customer's choices and `OnboardingViewModel`.
 @MainActor
 final class OnboardingChatFlow: ObservableObject {
-    struct Message: Identifiable, Equatable {
-        enum Role { case lucaku, user }
-        let id = UUID()
+    struct Message: Identifiable, Equatable, Codable {
+        enum Role: String, Codable { case lucaku, user }
+        var id = UUID()
         let role: Role
         let text: String
     }
 
-    enum Prompt: Equatable {
+    enum Prompt: String, Equatable, Codable {
         case none
         case start
         case understood
@@ -315,7 +315,13 @@ final class OnboardingChatFlow: ObservableObject {
     var tokenProvider: () -> String? = { nil }
 
     @Published private(set) var messages: [Message] = []
-    @Published private(set) var prompt: Prompt = .none
+    /// Saved on every change, not only when a message is appended.
+    ///
+    /// The flow sets this to `.none` while it works and back afterwards, so a
+    /// transcript saved on the last `say()` always recorded `.none` — the
+    /// conversation came back correctly and the buttons under it did not.
+    /// Only visible by closing the app and reopening it.
+    @Published private(set) var prompt: Prompt = .none { didSet { saveChat() } }
     @Published private(set) var isTyping = false
     @Published private(set) var isRunningStart = false
     @Published private(set) var editingAllTopics = false
@@ -343,6 +349,100 @@ final class OnboardingChatFlow: ObservableObject {
     @Published private(set) var detailChoices: [String] = []
     @Published private(set) var selectedDetails: Set<String> = []
     @Published private(set) var addedInCurrentCategory = 0
+
+    /// Everything needed to put the customer back in the conversation they
+    /// left, rather than at the start of a new one.
+    ///
+    /// Onboarding is the only place in the app you can be *inside* rather
+    /// than *on* a screen, and the server only records which of the four
+    /// steps you reached. The whole guided walk through the categories —
+    /// which one you are on, which chips you have seen, what was already
+    /// said — lives in this object and used to die with the process. Close
+    /// the app halfway through Details and you came back to "What do you
+    /// want to follow?", with the work still on your account but gone from
+    /// the screen.
+    private struct SavedChat: Codable {
+        var messages: [Message]
+        var prompt: Prompt
+        var categoryQueueIDs: [String]
+        var currentCategoryID: String?
+        var categoryNumber: Int
+        var categoryTotal: Int
+        var detailChoices: [String]
+        var detailOffset: Int
+        var detailChipsCollapsed: Bool
+        var addedInCurrentCategory: Int
+        var suggestionChoices: [String]
+        var suggestionOffset: Int
+        var selectedCategoryIds: [String]
+        /// The server step the chat belonged to. If the server has since
+        /// moved on, the transcript is stale and is thrown away rather than
+        /// replayed over a different part of the flow.
+        var step: String
+    }
+
+    private var savedChatKey: String? {
+        let id = vm.customerKey
+        return id.isEmpty ? nil : "lucaku.onboarding.chat.\(id)"
+    }
+
+    /// Writes the conversation after every turn. UserDefaults rather than a
+    /// file: it is small, it is per-device, and losing it costs one replay of
+    /// a conversation rather than any customer data — the topics themselves
+    /// live on the server.
+    private func saveChat() {
+        guard let key = savedChatKey, !messages.isEmpty else { return }
+        let saved = SavedChat(
+            messages: messages, prompt: prompt,
+            categoryQueueIDs: categoryQueue.map(\.id),
+            currentCategoryID: currentCategory?.id,
+            categoryNumber: categoryNumber, categoryTotal: categoryTotal,
+            detailChoices: detailChoices, detailOffset: detailOffset,
+            detailChipsCollapsed: detailChipsCollapsed,
+            addedInCurrentCategory: addedInCurrentCategory,
+            suggestionChoices: suggestionChoices, suggestionOffset: suggestionOffset,
+            selectedCategoryIds: Array(selectedCategoryIds),
+            step: vm.step.rawValue
+        )
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    /// Puts the conversation back. Returns false when there is nothing to
+    /// restore, or when the server has moved past the step the transcript
+    /// belongs to.
+    private func restoreChat() -> Bool {
+        guard let key = savedChatKey,
+              let data = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONDecoder().decode(SavedChat.self, from: data),
+              saved.step == vm.step.rawValue,
+              !saved.messages.isEmpty
+        else { return false }
+
+        let byID = Dictionary(uniqueKeysWithValues: OnboardingCategories.all.map { ($0.id, $0) })
+        messages = saved.messages
+        categoryQueue = saved.categoryQueueIDs.compactMap { byID[$0] }
+        currentCategory = saved.currentCategoryID.flatMap { byID[$0] }
+        categoryNumber = saved.categoryNumber
+        categoryTotal = saved.categoryTotal
+        detailChoices = saved.detailChoices
+        detailOffset = saved.detailOffset
+        detailChipsCollapsed = saved.detailChipsCollapsed
+        addedInCurrentCategory = saved.addedInCurrentCategory
+        suggestionChoices = saved.suggestionChoices
+        suggestionOffset = saved.suggestionOffset
+        selectedCategoryIds = Set(saved.selectedCategoryIds)
+        // A prompt that needs a category it no longer has would render an
+        // empty card, so fall back to the topics question in that case.
+        prompt = (saved.prompt == .detail && currentCategory == nil) ? .start : saved.prompt
+        return true
+    }
+
+    func forgetSavedChat() {
+        guard let key = savedChatKey else { return }
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 
     private var started = false
     private var confirmedTopicIDs: Set<String> = []
@@ -475,10 +575,12 @@ final class OnboardingChatFlow: ObservableObject {
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         isTyping = false
         messages.append(Message(role: .lucaku, text: text))
+        saveChat()
     }
 
     private func userSays(_ text: String) {
         messages.append(Message(role: .user, text: text))
+        saveChat()
     }
 
     /// Surfaces a pending view-model error as a Lucaku bubble (the backend
@@ -508,6 +610,17 @@ final class OnboardingChatFlow: ObservableObject {
         started = true
         await vm.load(token: token)
         guard vm.loadState == .loaded else { started = false; return }
+
+        // Back into the conversation they left, before any of the scripted
+        // openings below run. Someone who is in onboarding at all is
+        // mid-flow: a finished customer lands on Home. So the right thing to
+        // show them is the chat as they left it, not a summary of it and not
+        // the beginning of a new one.
+        if restoreChat() {
+            // The prompt card that was on screen is rendered from the state
+            // just restored; nothing needs to be said again.
+            return
+        }
 
         switch vm.step {
         case .consent:
@@ -566,7 +679,10 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func askTopics() async {
-        await say("What do you want to follow? Type it, or tap the mic and say it. Be as specific as you like: a team, a company, a city or a person.")
+        await say("What do you want to follow? Type it, or tap the mic and say it. "
+                  + "A team, a company, a city, a person, a market, a league, an illness, "
+                  + "a court case \u{2014} anything you would want someone to keep an eye on for you.")
+        await say("Not sure? Tap Guide me and I'll walk you through it.", delay: 0.5)
         prompt = .start
     }
 
@@ -1170,7 +1286,8 @@ final class OnboardingChatFlow: ObservableObject {
                 await say("Done. I'm researching your first episode now, and your news is already waiting on Home.")
             }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            await vm.finish(token: token)
+            forgetSavedChat()   // the conversation is over; nothing to come back to
+        await vm.finish(token: token)
             _ = await flushError()
         }
     }

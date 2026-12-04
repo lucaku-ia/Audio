@@ -50,6 +50,10 @@ final class OnboardingViewModel: ObservableObject {
     @Published private(set) var idioma: String = "es"
     /// The customer's full name from `/auth/me`; the chat greets by first name.
     @Published private(set) var nombre: String = ""
+    /// The customer's own id, used to key the saved onboarding chat so one
+    /// person's half-finished conversation can never be shown to another on
+    /// a shared device.
+    @Published private(set) var customerKey: String = ""
 
     // Interests
     @Published private(set) var interestOptions: [InterestOption] = []
@@ -113,6 +117,7 @@ final class OnboardingViewModel: ObservableObject {
 
             idioma = me.idioma
             nombre = me.nombre
+            customerKey = me.id
             selectedInterests = Set(state.selectedInterests)
             activeRequestCount = state.activeRequestCount
             notificationsEnabled = state.notificationsEnabled ?? false
