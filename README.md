@@ -734,6 +734,54 @@ for the synthesized spec these screens were built from. These files aren't
 committed to this repo (they were produced as local design artifacts this
 session) — ask if you need them moved in.
 
+### The strip-back pass (2026-12-04)
+
+Founder feedback on the shipped app: *"The look and feel still feels like an AI
+app with low to non design. Not sure how to improve tbh. Like maybe white
+background? Not sure tbh."*
+
+The diagnosis was not the colour. It was that **every element had the same
+visual weight** — the episode card, each day of news, every settings group and
+every chip arrived as the same white rounded panel on the same light-grey
+ground, with the same radius. Nothing was louder than anything else, so nothing
+led, and a screen with no hierarchy reads as generated rather than designed.
+
+The fix is one token plus its consequences. Light `bg` went from `#EFF2F3` to
+`#FFFFFF` — the same value as `surface` — so in light mode a card's background
+now matches the page behind it and **every one of those panels disappears at
+once**. What is left is type, space and hairlines. Then:
+
+- **`surfaceRaised` is new**, and is the only surface still allowed to sit above
+  the page: today's episode card, and the pre-iOS-26 mini player. One raised
+  object per screen.
+- **Controls moved to `fill`** (the system's control-track grey) wherever they
+  were using `surface` and would otherwise have become invisible shapes on
+  white: the Interests search bar, the "Today" capsule, the onboarding chips.
+- **Home's news list is `.plain`, not `.insetGrouped`.** Grouped wrapped each
+  day in its own rounded card — the exact thing being removed. Plain puts the
+  stories straight on the page with hairline separators, like Mail and Apple
+  News. The swipe-to-mark-read arbitration survives the change untouched,
+  because it comes from `.swipeActions` being *declared*, not from the list
+  style; verified by swiping in the Simulator after the switch.
+- **`ProfileCard` is no longer a card.** It was a 16 pt rounded white panel; on
+  a white page that is an invisible rectangle that also pushed its rows 32 pt
+  off the screen edge. It now cancels the page's side padding and draws a
+  hairline above and below, so rows run edge to edge with their labels on the
+  same 16 pt margin as the page title — which is how Settings marks a group.
+
+**The shadows were not the problem, and none were removed.** An audit found
+exactly seven in the app, and six are on controls or genuinely floating
+elements that earn them (the segmented control's selected segment, the scrubber
+thumb, the play button, the mini player, two on Login). Only the Interests save
+bar's was changed — from 25% to 12% black, because 25% was tuned against the old
+grey ground and reads as someone else's drop shadow on white.
+
+Two things only dark mode could catch, both fixed in the same pass: the news
+rows were painting `surface`, which was invisible in light (it equalled `bg`)
+but in dark turned the feed into a grey slab starting at the first story — they
+are on `bg` now; and the day header, which a plain list pins, picked up the
+system's own grey material as it slid, so it paints `bg` too.
+
 **player_v3.html's `:root` token block is the canonical source of truth** for
 every color and radius value used anywhere in the app — the Swift translation
 (`ios/LucakuAudio/LucakuAudio/DesignSystem/`) was derived directly from it.

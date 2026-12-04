@@ -45,7 +45,8 @@ struct NewsSectionView: View {
                     .font(LucakuTypography.footnote)
                     .foregroundStyle(LucakuColor.textSecondary)
                     .textCase(nil)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if store.unreadCount > 0 {
@@ -61,10 +62,12 @@ struct NewsSectionView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.top, LucakuSpacing.sp6)
+        .padding(.top, LucakuSpacing.sp5)
         .padding(.bottom, 4)
         .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
                                   bottom: 0, trailing: LucakuSpacing.sp4))
+        .listRowBackground(LucakuColor.bg)
+        .listRowSeparator(.hidden)
     }
 
     private var subtitle: String {
@@ -76,7 +79,7 @@ struct NewsSectionView: View {
         if store.servedOtherLanguage {
             return "\(lead) · shown in English until your topics are written in Spanish"
         }
-        return "\(lead) · newest day first · swipe either way to mark read"
+        return "\(lead) · swipe either way to mark read"
     }
 }
 
@@ -100,7 +103,7 @@ private struct NewsDaySection: View {
                     let read = store.isRead(story)
                     NewsRowView(story: story, isRead: read)
                         .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: LucakuSpacing.sp4))
-                        .listRowBackground(LucakuColor.surface)
+                        .listRowBackground(LucakuColor.bg)
                         // Both edges, and the leading one is not decoration:
                         // a list row still turns a horizontal pan into a tap
                         // when that edge has no action, which is what kept
@@ -135,7 +138,7 @@ private struct NewsDaySection: View {
                     }
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4, bottom: 0, trailing: LucakuSpacing.sp4))
-                    .listRowBackground(LucakuColor.surface)
+                    .listRowBackground(LucakuColor.bg)
                 }
             }
         } header: {
@@ -193,6 +196,14 @@ private struct NewsDaySection: View {
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+        // A plain list pins its section headers, and an unstyled pinned
+        // header picks up the system's own grey material -- a band sliding
+        // over the page in a colour nothing else on the screen uses. Painting
+        // it `bg` makes the day label pin against the page itself, and hiding
+        // its separator keeps the only hairlines on the screen between
+        // stories, where they mean "next story".
+        .listRowBackground(LucakuColor.bg)
+        .listRowSeparator(.hidden)
         .accessibilityHint(isOpen ? "Collapses this day" : "Expands this day")
     }
 }

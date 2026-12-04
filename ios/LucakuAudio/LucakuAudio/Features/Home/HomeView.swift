@@ -54,6 +54,12 @@ struct HomeView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
                                               bottom: 0, trailing: LucakuSpacing.sp4))
+                    // Outside the Group above on purpose: these rows want the
+                    // list's real chrome -- its separators and its swipe
+                    // arbitration -- not the stripped chrome the header and
+                    // the top card want.
+                    NewsSectionView(store: news)
+
                     // No mini-player allowance: MainTabView mounts it as a
                     // bottom safe-area inset, so this list is already inset
                     // by its real height.
@@ -63,11 +69,21 @@ struct HomeView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
-                // Grouped, not plain: each day of news becomes a rounded,
-                // inset card -- the look the hand-built stack had, except the
-                // system draws it, so the insets and separators are right at
-                // every width without being hand-tuned.
-                .listStyle(.insetGrouped)
+                // Plain, not grouped. `.insetGrouped` wraps each day of news
+                // in its own rounded card, which is the exact thing that made
+                // the screen read as flat: the episode card, each day of news
+                // and every chip all arrived as the same white rounded panel,
+                // so nothing led. Plain puts the stories straight on the page
+                // with hairline separators between them -- Mail and Apple
+                // News -- and leaves the episode card as the only object on
+                // the screen that is actually raised.
+                //
+                // The swipe-to-mark-read behaviour does not depend on the
+                // style: it comes from `.swipeActions` being declared at all,
+                // which is what makes the system's own recogniser claim the
+                // horizontal pan instead of the row's button. That holds the
+                // same under `.plain`.
+                .listStyle(.plain)
                 .listSectionSeparator(.hidden)
                 .environment(\.defaultMinListRowHeight, 0)
                 .scrollContentBackground(.hidden)
@@ -217,10 +233,14 @@ struct HomeView: View {
         //   list rather than a shelf you scroll sideways past the news.
         //
         // Both still exist as components; nothing on Home mounts them.
-        // The rows are NavigationLinks now, so they push onto `storyPath`
-        // themselves through .navigationDestination below, and NewsDetailView
-        // marks the story read when it appears.
-        NewsSectionView(store: news)
+        //
+        // The news itself is NOT emitted here. It is a sibling of this whole
+        // group in the List below, because the group strips list chrome off
+        // everything it wraps -- including `.listRowSeparator(.hidden)`, which
+        // the news rows were silently inheriting. That was invisible under
+        // `.insetGrouped`, where the card shape separated the stories; under
+        // `.plain` it left every story in a day running into the next one
+        // with nothing between them.
     }
 
     // MARK: - State mapping

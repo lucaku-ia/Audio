@@ -70,7 +70,7 @@ struct MiniPlayerView: View {
         .background {
             if drawsOwnChrome {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(LucakuColor.surface)
+                    .fill(LucakuColor.surfaceRaised)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(LucakuColor.borderSoft, lineWidth: 1)

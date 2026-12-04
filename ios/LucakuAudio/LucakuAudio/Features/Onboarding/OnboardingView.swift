@@ -211,7 +211,7 @@ struct OnboardingView: View {
                 .padding(.leading, LucakuSpacing.sp4)
                 .padding(.trailing, 4)
                 .frame(minHeight: 46)
-                .background(Capsule().fill(LucakuColor.surface))
+                .background(Capsule().fill(LucakuColor.fill))
                 .overlay(Capsule().strokeBorder(LucakuColor.border, lineWidth: 1))
 
                 Button(action: send) {
