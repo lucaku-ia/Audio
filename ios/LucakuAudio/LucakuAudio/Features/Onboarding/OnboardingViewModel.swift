@@ -23,7 +23,9 @@ enum OnboardingStep: String {
 struct AddedTopic: Identifiable, Equatable {
     let id: String
     let label: String
-    let category: String
+    /// nil when the topic could not be placed in a category. Shown as no
+    /// subtitle rather than as a made-up one.
+    let category: String?
 }
 
 /// Drives the whole Onboarding flow (Features/Onboarding/OnboardingView.swift)
@@ -214,7 +216,11 @@ final class OnboardingViewModel: ObservableObject {
             addedTopics.append(AddedTopic(
                 id: request.id,
                 label: topicLabel,
-                category: category ?? OnboardingCategories.guess(for: topicLabel)
+                // The model's own geography beats a keyword list: a request
+                // about a city nobody hardcoded still lands as local or world.
+                category: category ?? OnboardingCategories.guess(
+                    for: topicLabel, geography: request.structured.geography
+                )
             ))
             return true
         } catch {

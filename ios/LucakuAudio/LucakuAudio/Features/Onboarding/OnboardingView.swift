@@ -928,8 +928,16 @@ final class OnboardingChatFlow: ObservableObject {
         var added: [String] = []
         var failedWithMessage = false
         for topic in specific {
-            if await vm.addRequest(text: request(forTopic: topic, in: category), label: topic, category: category, token: token) {
-                added.append(topic)
+            // No label of our own: the model's extracted topic is used
+            // instead. Typing "I want to know about millonarios fc" was
+            // stored and listed under that whole sentence, in lower case;
+            // what the customer means is Millonarios FC, and
+            // structure_request already worked that out.
+            if await vm.addRequest(text: request(forTopic: topic, in: category), category: category, token: token) {
+                // Confirm it back in the model's words too, so "Added
+                // Millonarios FC" does not read "Added I want to know about
+                // millonarios fc".
+                added.append(vm.addedTopics.last?.label ?? topic)
             } else if await flushError() {
                 failedWithMessage = true
                 break
@@ -999,7 +1007,7 @@ final class OnboardingChatFlow: ObservableObject {
         var pool: [String] = []
         // Most recently added topics first, so the last topic's category leads.
         for topic in vm.addedTopics.reversed() {
-            pool.append(contentsOf: OnboardingCategories.suggestions(for: topic.category))
+            pool.append(contentsOf: OnboardingCategories.suggestions(for: topic.category ?? ""))
         }
         pool.append(contentsOf: Self.defaultSuggestions)
         let have = Set(vm.addedTopics.map { $0.label.lowercased() })
@@ -1711,19 +1719,49 @@ enum OnboardingCategories {
     /// Local news is matched off the listener's own place rather than a fixed
     /// keyword list, so "Medellín" lands in Local news for a Colombian and
     /// "Guadalajara" does for someone in Mexico.
-    static func guess(for text: String) -> String {
-        let lower = text.lowercased()
-        let words = Set(lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+    /// Which category a topic belongs under, or nil when we genuinely cannot
+    /// tell.
+    ///
+    /// Two things were wrong. The match was accent-sensitive, so somebody in
+    /// Bogotá typing "bogota" did not match the city list's "Bogotá" and
+    /// their own capital was not filed under Local news. And when nothing
+    /// matched it returned the string "Your topics", which was then printed
+    /// under the topic as if it were a category — a label that tells the
+    /// reader nothing and is not true of anything.
+    ///
+    /// `geography` is the place the model itself pulled out of the request,
+    /// which beats any keyword list: a request about a city the app has
+    /// never heard of still lands as local or world news.
+    static func guess(for text: String, geography: String? = nil) -> String? {
         let place = OnboardingPlace.current
-        for local in [place.country] + place.cities where lower.contains(local.lowercased()) {
+        let fold: (String) -> String = {
+            $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        }
+        let homeNames = ([place.country] + place.cities).map(fold)
+
+        let lower = fold(text)
+        let words = Set(lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+        let foldedGeo = geography.map(fold)
+
+        // Home first: a request about somewhere the customer lives is local
+        // news whatever else it is about.
+        if let foldedGeo, homeNames.contains(where: { foldedGeo.contains($0) || $0.contains(foldedGeo) }) {
             return "Local news"
         }
+        if homeNames.contains(where: { lower.contains($0) }) { return "Local news" }
+
+        // Subject before place. Geography used to win outright, which filed
+        // Arsenal under World because the model had correctly said England.
         for entry in keywords {
             for word in entry.words {
-                if word.contains(" ") ? lower.contains(word) : words.contains(word) { return entry.category }
+                let w = fold(word)
+                if w.contains(" ") ? lower.contains(w) : words.contains(w) { return entry.category }
             }
         }
-        return "Your topics"
+
+        // Somewhere else in the world, and nothing more specific known.
+        if foldedGeo?.isEmpty == false { return "World" }
+        return nil
     }
 
     static func suggestions(for category: String) -> [String] {
@@ -2167,16 +2205,21 @@ private struct UnderstoodCard: View {
                 }
                 ForEach(flow.topicsToConfirm) { topic in
                     HStack(spacing: LucakuSpacing.sp3) {
-                        IconTile(symbol: OnboardingCategories.symbol(for: topic.category), size: 36)
+                        IconTile(symbol: OnboardingCategories.symbol(for: topic.category ?? ""), size: 36)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(topic.label)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(LucakuColor.textPrimary)
                                 .lineLimit(2)
-                            Text(topic.category)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(LucakuColor.textSecondary)
-                                .lineLimit(1)
+                            // No line at all when the category is unknown.
+                            // A subtitle reading "Your topics" under a topic
+                            // says nothing and looks like a mistake.
+                            if let category = topic.category {
+                                Text(category)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(LucakuColor.textSecondary)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                         Button {
