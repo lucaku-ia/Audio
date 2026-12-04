@@ -730,9 +730,99 @@ final class OnboardingChatFlow: ObservableObject {
 
     private func hint(_ text: String) async {
         let saved = prompt
+        if await addTopicAside(text, returningTo: saved) { return }
         prompt = .none
         userSays(text)
         await say("Tap one of the options above to continue.", delay: 0.4)
+        prompt = saved
+    }
+
+    /// Adds a topic from anywhere in the flow, then puts the customer back
+    /// where they were.
+    ///
+    /// Onboarding asks one thing at a time, and until now the composer only
+    /// understood whatever that one thing was. Typing "I also want to add F1"
+    /// at the delivery step was answered with "I didn't catch the time" — the
+    /// app has a text box and a conversation's manners, and it was refusing
+    /// a perfectly clear sentence because it had arrived on the wrong screen.
+    /// Remembering a topic three questions later is normal; being told off
+    /// for it is not.
+    ///
+    /// The raw sentence goes to the model with no label of our own, so
+    /// `structure_request` pulls the topic out of it — "I also want to add
+    /// F1" is stored and shown as F1.
+    ///
+    /// Returns false only when this did not look like a topic at all, so the
+    /// caller can fall back to its own answer. A topic the backend refused
+    /// still counts as handled: the refusal has already been shown, and
+    /// falling through would post the customer's sentence a second time and
+    /// follow it with "I didn't catch the time" — two errors for one
+    /// message, which is how the first version of this read.
+    @discardableResult
+    private func addTopicAside(_ text: String, returningTo saved: Prompt) async -> Bool {
+        guard let token = tokenProvider(), looksLikeATopic(text) else { return false }
+        prompt = .none
+        userSays(text)
+        guard await vm.addRequest(text: text, token: token) else {
+            await flushError()
+            await reask(saved)
+            return true
+        }
+        let label = vm.addedTopics.last?.label ?? text
+        await say("Added \(label).", delay: 0.4)
+        await reask(saved)
+        return true
+    }
+
+    /// Anything with letters in it that is not an attempt at the answer the
+    /// step is waiting for. "6 45" at the time step is a time typed badly,
+    /// not a topic, and is left to the step to complain about.
+    ///
+    /// The first version of this asked whether the text contained a digit,
+    /// which classified "I also want to add F1" as a mistyped time — the
+    /// exact sentence it was written to rescue. A time has *standalone*
+    /// numbers; "F1" has one welded to a letter. So the test is a numeric
+    /// word, in a short phrase.
+    ///
+    /// It still mistakes "Formula 1" at the time step for a time, which
+    /// costs one "I didn't catch the time" and a retype. Worth it to keep
+    /// "6 45" from being filed as a topic.
+    private func looksLikeATopic(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 5, trimmed.rangeOfCharacter(from: .letters) != nil else { return false }
+        guard prompt == .time || prompt == .length else { return true }
+
+        let words = trimmed.split { $0 == " " || $0 == "," }
+        let numericWord = words.contains { word in
+            let core = word.filter { !":.".contains($0) }
+            return !core.isEmpty && core.allSatisfy(\.isNumber)
+        }
+        // Spelled-out times are here too. parseTime cannot read "seven
+        // thirty" either, but a wrong time hint is recoverable and a standing
+        // request called "seven thirty" is junk on the customer's account.
+        let clock: Set<String> = [
+            "am", "pm", "a.m.", "p.m.", "morning", "evening", "night", "noon", "midnight",
+            "o'clock", "oclock", "thirty", "fifteen", "forty-five", "quarter", "half",
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve",
+        ]
+        let lowerWords = words.map { $0.lowercased() }
+        let clockWord = lowerWords.contains { clock.contains($0) }
+        let short = words.count <= 4
+        return !(short && (numericWord || clockWord))
+    }
+
+    /// Re-asks whatever question was on screen, so the customer is not left
+    /// looking at an answer to a different one.
+    private func reask(_ saved: Prompt) async {
+        switch saved {
+        case .time: await say("And when do you want it ready each day?", delay: 0.5)
+        case .length: await say("And how long should it be?", delay: 0.5)
+        case .style: await say("And how should it read?", delay: 0.5)
+        case .voice: await say("And which voice?", delay: 0.5)
+        case .categories: await say("Pick the categories you want, or keep typing.", delay: 0.5)
+        default: break
+        }
         prompt = saved
     }
 
@@ -1141,6 +1231,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func timeTyped(_ text: String) async {
+        if Self.parseTime(text) == nil, await addTopicAside(text, returningTo: .time) { return }
         prompt = .none
         userSays(text)
         guard let (hour, minute) = Self.parseTime(text) else {
@@ -1173,6 +1264,9 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func lengthTyped(_ text: String) async {
+        let digits0 = text.filter(\.isNumber)
+        if Int(digits0).map({ !(1...60).contains($0) }) ?? true,
+           await addTopicAside(text, returningTo: .length) { return }
         prompt = .none
         userSays(text)
         let digits = text.filter(\.isNumber)
