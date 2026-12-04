@@ -47,9 +47,13 @@ from app.services.findings_store import normalize
 logger = logging.getLogger(__name__)
 
 MAX_ITEMS = 3
-SUMMARY_MAX = 70
+SUMMARY_MAX = 110
 NOVELTY_DAYS = 3
 SIMILARITY_THRESHOLD = 0.6
+# A summary this close to its own headline is telling the reader the same
+# thing twice. Looser than SIMILARITY_THRESHOLD on purpose: a summary is
+# *supposed* to share the headline's subject, so only near-restatement counts.
+SUMMARY_ECHO_THRESHOLD = 0.7
 STALE_RUNNING = timedelta(minutes=30)
 FAILED_BACKOFF = timedelta(minutes=45)
 MAX_ATTEMPTS = 3
@@ -141,12 +145,44 @@ def title_similarity(a: str, b: str) -> float:
     return max(jaccard, ratio)
 
 
+def first_sentence(text: str) -> str:
+    match = re.match(r"\s*([^.!?]+[.!?])", text or "")
+    return (match.group(1) if match else (text or "")).strip()
+
+
 def clamp_summary(text: str) -> str:
+    """A finished sentence that fits the card.
+
+    Never ends in an ellipsis. The summary is the whole of what a scanning
+    reader gets, so it has to close -- trailing off makes every card read
+    like a headline that got cut. Over budget we drop whole sentences from
+    the end; only when the first sentence alone is too long do we cut inside
+    one, at a word boundary, and close it with a full stop.
+    """
     text = re.sub(r"\s+", " ", (text or "")).strip()
-    if len(text) <= SUMMARY_MAX:
-        return text
-    cut = text[: SUMMARY_MAX - 1].rsplit(" ", 1)[0].rstrip(" ,;:.-")
-    return (cut or text[: SUMMARY_MAX - 1]) + "…"
+    text = re.sub(r"[…\s]+$", "", text)
+    if not text:
+        return ""
+
+    if len(text) > SUMMARY_MAX:
+        kept = ""
+        for sentence in re.findall(r"[^.!?]+(?:[.!?]+|$)", text):
+            candidate = f"{kept} {sentence.strip()}".strip()
+            if len(candidate) > SUMMARY_MAX:
+                break
+            kept = candidate
+        if not kept:
+            # No whole sentence fits, so we cut inside one. Prefer the last
+            # clause boundary -- "won the contract on cost and technical
+            # score." reads; "...ending a decade with the." does not -- and
+            # fall back to a word boundary only if there is no usable comma.
+            head = text[: SUMMARY_MAX - 1]
+            clause = max(head.rfind(","), head.rfind(";"))
+            kept = (head[:clause] if clause >= SUMMARY_MAX // 2
+                    else head.rsplit(" ", 1)[0]).rstrip(" ,;:-")
+        text = kept
+
+    return text if text[-1:] in ".!?" else text + "."
 
 
 def _is_http_url(url: str) -> bool:
@@ -404,6 +440,14 @@ async def _write_language(db, *, lang, topic, topic_key, slot, now, since, findi
         if not title or not summary or not draft.body.strip() or not sources:
             logger.info("news: dropped draft %r (missing field or no grounded source)", title)
             continue
+        if title_similarity(title, summary) >= SUMMARY_ECHO_THRESHOLD:
+            # short_version is written separately and opens on the next fact,
+            # so its first sentence is the natural stand-in for a summary that
+            # just reworded the headline.
+            summary = clamp_summary(first_sentence(draft.short_version))
+            if not summary or title_similarity(title, summary) >= SUMMARY_ECHO_THRESHOLD:
+                logger.info("news: dropped draft %r (summary restates the headline)", title)
+                continue
         if any(title_similarity(title, t) >= SIMILARITY_THRESHOLD for t in existing_titles + [i.title for i in items]):
             continue
         best = max(range(len(fresh)), key=lambda i: title_similarity(title, fresh[i][0].headline))

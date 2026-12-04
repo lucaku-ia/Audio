@@ -206,10 +206,14 @@ struct NewsRowView: View {
                     .foregroundStyle(isRead ? LucakuColor.textSecondary : LucakuColor.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                // Three lines, not two: the summary is now a whole sentence
+                // (<=110 chars) rather than a 70-char fragment, and clipping
+                // it here would put back the trailing-off this was meant to
+                // remove.
                 Text(story.summary)
                     .font(.system(size: 14))
                     .foregroundStyle(LucakuColor.textSecondary)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

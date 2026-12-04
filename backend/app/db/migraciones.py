@@ -60,6 +60,18 @@ COLUMNAS_ESPERADAS: list[tuple[str, str, str]] = [
     ("news_runs", "language", "VARCHAR(5) NOT NULL DEFAULT 'en'"),
 ]
 
+# (table, column, new varchar length): widening an existing VARCHAR. create_all()
+# never alters a column that already exists, so a model that grows its length
+# has to say so here or every write over the old limit fails with
+# StringDataRightTruncationError. WIDENING ONLY -- the check below refuses to
+# shrink a column, because that would truncate rows that are already stored.
+ANCHOS_ESPERADOS: list[tuple[str, str, int]] = [
+    # A news summary used to be a 70-char fragment that trailed off mid-word.
+    # It is now a whole sentence (clamp_summary caps it at 110); 200 is
+    # headroom so the next adjustment is a constant, not a migration.
+    ("news_items", "summary", 200),
+]
+
 # (table, constraint name, replacement index name): the constraint is dropped
 # AFTER the indexes are created, and only if the replacement index exists.
 # news_runs' old unique key (topic_key, run_date, slot) is replaced by one
@@ -135,6 +147,16 @@ async def _columna_existe(conn, tabla: str, columna: str) -> bool:
     return result.scalar() is not None
 
 
+async def _ancho_varchar(conn, tabla: str, columna: str) -> int | None:
+    """Current character limit of a varchar column, or None if it is not a
+    length-limited varchar (TEXT, or the column does not exist)."""
+    result = await conn.execute(text(
+        "SELECT character_maximum_length FROM information_schema.columns "
+        "WHERE table_name = :tabla AND column_name = :columna"
+    ), {"tabla": tabla, "columna": columna})
+    return result.scalar()
+
+
 async def _indice_existe(conn, tabla: str, indice: str) -> bool:
     result = await conn.execute(text(
         "SELECT 1 FROM pg_indexes WHERE tablename = :tabla AND indexname = :indice"
@@ -150,6 +172,17 @@ async def ejecutar_migraciones(engine: AsyncEngine):
             if not await _columna_existe(conn, tabla, columna):
                 logger.info("Adding column %s to %s", columna, tabla)
                 await conn.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}"))
+
+        for tabla, columna, ancho in ANCHOS_ESPERADOS:
+            if not await _tabla_existe(conn, tabla):
+                continue  # new table — create_all() already made the column this wide
+            actual = await _ancho_varchar(conn, tabla, columna)
+            if actual is None or actual >= ancho:
+                continue  # already TEXT, already wide enough, or no such column
+            logger.info("Widening %s.%s from varchar(%s) to varchar(%s)",
+                        tabla, columna, actual, ancho)
+            await conn.execute(text(
+                f"ALTER TABLE {tabla} ALTER COLUMN {columna} TYPE VARCHAR({ancho})"))
 
         for tabla, indice, sql_create in INDICES_ESPERADOS:
             if not await _tabla_existe(conn, tabla):

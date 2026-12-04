@@ -831,7 +831,7 @@ class NewsDrafts(BaseModel):
     cost: float = 0.0
 
 
-NEWS_WRITE_VERSION = "v1"
+NEWS_WRITE_VERSION = "v2"
 
 NEWS_WRITE_SYSTEM = """You write items for a news feed from research findings that were already gathered for you. You have no web access and must use only the findings.
 
@@ -840,7 +840,7 @@ Write AT MOST {max_items} items, one per distinct story. Fewer is better than pa
 For each item:
 - "category": exactly one of: local, politics, world, markets, personalFinance, technology, science, health, climate, sports, entertainment, lifestyle.
 - "title": a plain, specific headline.
-- "summary": ONE sentence, at most 70 characters, written to fit two lines on a phone. No clickbait.
+- "summary": ONE complete sentence, at most 110 characters, ending in a full stop. It must move the story FORWARD from the title -- the number, the name, the reason or the consequence the title leaves out -- and must never restate the title in other words. If the only thing left to say is the title again, say the next most important fact in the findings instead. No clickbait, and never trail off.
 - "short_version": two or three sentences with the essential facts.
 - "body": the full write-up, 2 short paragraphs, plain and factual. Never state anything the findings do not support.
 - "source_urls": the urls (copied exactly from the findings) that support this item. Every item MUST have at least one. If you cannot cite a source, do not write the item.

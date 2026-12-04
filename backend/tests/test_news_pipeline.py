@@ -45,7 +45,7 @@ async def test_item_without_a_grounded_source_is_rejected(full_db_session, monke
 
 
 @pytest.mark.asyncio
-async def test_summary_is_never_longer_than_70_chars(full_db_session, monkeypatch):
+async def test_summary_is_a_finished_sentence_within_budget(full_db_session, monkeypatch):
     long_summary = "This summary is far too long for two lines on a phone screen and keeps going and going"
     patch_news_ai(monkeypatch, drafts=[draft(summary=long_summary)])
 
@@ -53,7 +53,46 @@ async def test_summary_is_never_longer_than_70_chars(full_db_session, monkeypatc
 
     (item,) = await _items(full_db_session)
     assert 0 < len(item.summary) <= np_.SUMMARY_MAX
-    assert len(np_.clamp_summary("x" * 200)) <= 70
+    assert item.summary.endswith((".", "!", "?"))
+    assert "\u2026" not in item.summary
+    # Over budget it still closes, and never with an ellipsis: the summary is
+    # all a scanning reader gets, so it has to be a finished sentence.
+    long_one = np_.clamp_summary("x" * 200)
+    assert len(long_one) <= np_.SUMMARY_MAX and long_one.endswith(".")
+    assert np_.clamp_summary("Two words fit. " + "y" * 200) == "Two words fit."
+    assert np_.clamp_summary("Already trails off\u2026") == "Already trails off."
+
+
+@pytest.mark.asyncio
+async def test_summary_that_restates_the_headline_falls_back_to_short_version(
+    full_db_session, monkeypatch
+):
+    """A summary is the second thing a reader looks at. Rewording the headline
+    spends that slot on nothing, so the item takes short_version's opening
+    sentence instead."""
+    patch_news_ai(monkeypatch, drafts=[draft(
+        title="Arsenal beat Spurs",
+        summary="Arsenal beat Spurs.",
+        short_version="Saka scored twice in eight minutes. It puts Arsenal top.",
+    )])
+
+    await np_.run_news_for_topic(full_db_session, "Premier League", slot="0500", now=NOW)
+
+    (item,) = await _items(full_db_session)
+    assert item.summary == "Saka scored twice in eight minutes."
+
+
+@pytest.mark.asyncio
+async def test_item_is_dropped_when_nothing_adds_to_the_headline(full_db_session, monkeypatch):
+    patch_news_ai(monkeypatch, drafts=[draft(
+        title="Arsenal beat Spurs",
+        summary="Arsenal beat Spurs.",
+        short_version="Arsenal beat Spurs.",
+    )])
+
+    await np_.run_news_for_topic(full_db_session, "Premier League", slot="0500", now=NOW)
+
+    assert await _items(full_db_session) == []
 
 
 @pytest.mark.asyncio

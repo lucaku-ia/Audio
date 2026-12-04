@@ -13,6 +13,7 @@ import pytest_asyncio  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker  # noqa: E402
 
+from app.db.migraciones import ejecutar_migraciones  # noqa: E402
 from app.db.session import Base, DATABASE_URL, ENGINE_CONNECT_ARGS  # noqa: E402
 from app.models.source_catalogue import SourceCatalogueEntry  # noqa: E402,F401 (registers the table on Base.metadata)
 # Registers the rest of System Contracts' tables on Base.metadata for the
@@ -41,6 +42,10 @@ async def db_session():
     engine = create_async_engine(DATABASE_URL, echo=False, connect_args=ENGINE_CONNECT_ARGS)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # Same pass the app runs at boot. create_all() never alters a column on a
+    # table the test database already has, so without this a model that widens
+    # a varchar passes review and then fails on the first real write.
+    await ejecutar_migraciones(engine)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
@@ -89,6 +94,10 @@ async def full_db_session():
     engine = create_async_engine(DATABASE_URL, echo=False, connect_args=ENGINE_CONNECT_ARGS)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # Same pass the app runs at boot. create_all() never alters a column on a
+    # table the test database already has, so without this a model that widens
+    # a varchar passes review and then fails on the first real write.
+    await ejecutar_migraciones(engine)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
