@@ -2137,6 +2137,8 @@ private struct QuickReply: View {
 private struct OptionRow: View {
     let title: String
     var subtitle: String?
+    /// A line of the thing itself, shown as the customer would hear it.
+    var sample: String?
     var symbol: String?
     let action: () -> Void
 
@@ -2155,6 +2157,15 @@ private struct OptionRow: View {
                             .foregroundStyle(LucakuColor.textSecondary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
+                    }
+                    if let sample {
+                        Text(sample)
+                            .font(.system(size: 13, design: .serif))
+                            .italic()
+                            .foregroundStyle(LucakuColor.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 5)
                     }
                 }
                 Spacer(minLength: 0)
@@ -2427,10 +2438,32 @@ private struct StyleCard: View {
         }
     }
 
+    /// One piece of news written three ways.
+    ///
+    /// "Narrative, with context and a bit of an arc" describes a style
+    /// without letting anyone hear it, and this is a choice about what the
+    /// customer will be listening to at six in the morning. The same story
+    /// in each voice settles it in a second, and the differences only show
+    /// when the facts are held constant.
+    private func sample(_ style: NarrationStyle) -> String {
+        switch style {
+        case .news:
+            return "“The Bank of the Republic held rates at 9.25% on Friday, its third hold in a row.”"
+        case .story:
+            return "“For the third meeting running, the Bank of the Republic sat on its hands — rates stay at 9.25%, and the pressure is building.”"
+        case .casual:
+            return "“No change on rates again — still 9.25%. That's three meetings in a row now.”"
+        }
+    }
+
     var body: some View {
         CardBox {
             ForEach(NarrationStyle.allCases) { style in
-                OptionRow(title: OnboardingChatFlow.styleName(style), subtitle: blurb(style)) {
+                OptionRow(
+                    title: OnboardingChatFlow.styleName(style),
+                    subtitle: blurb(style),
+                    sample: sample(style)
+                ) {
                     Task { await flow.chooseStyle(style) }
                 }
             }
