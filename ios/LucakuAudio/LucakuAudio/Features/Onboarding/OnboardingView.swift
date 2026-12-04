@@ -349,6 +349,12 @@ final class OnboardingChatFlow: ObservableObject {
     private var returnToSummary = false
     private var suggestionOffset = 0
     private var detailOffset = 0
+    /// Set once the customer types their own topic in a category, so the
+    /// twelve-chip grid stops re-presenting itself under every reply. Someone
+    /// who is typing has said what they want; shoving the suggestions back in
+    /// front of them after each word is the single messiest moment in the
+    /// flow. The ideas stay one tap away.
+    @Published private(set) var detailChipsCollapsed = false
     private var addedThisRound: [String] = []
     private var announcedDone = false
     private var bag = Set<AnyCancellable>()
@@ -625,10 +631,19 @@ final class OnboardingChatFlow: ObservableObject {
     /// when there is one: "Bogota" inside Local news asks for local news
     /// about Bogota, which is what the person tapping it meant.
     private func request(forTopic topic: String, in category: String? = nil) -> String {
-        if let category, !category.isEmpty {
-            return "Latest \(category.lowercased()) news about \(topic)"
-        }
-        return "Latest news about \(topic)"
+        guard let category, !category.isEmpty else { return "Latest news about \(topic)" }
+        // Two traps in the obvious version. A category whose own name ends in
+        // "news" produces "latest local news news about Seattle", and
+        // lowercasing the whole label turns "Technology & AI" into "ai".
+        // Strip the redundant word, then lower only the first character.
+        let trimmed = category
+            .split(separator: " ")
+            .filter { $0.lowercased() != "news" }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return "Latest news about \(topic)" }
+        let subject = trimmed.prefix(1).lowercased() + trimmed.dropFirst()
+        return "Latest \(subject) news about \(topic)"
     }
 
     func addTopics(from text: String) async {
@@ -665,6 +680,7 @@ final class OnboardingChatFlow: ObservableObject {
         }
 
         if added.isEmpty {
+            if inDetail { detailChipsCollapsed = true }
             if !failedWithMessage {
                 await say("I didn't catch a topic there. Try a team, a company, a city or a person.", delay: 0.4)
             }
@@ -672,6 +688,7 @@ final class OnboardingChatFlow: ObservableObject {
             return
         }
         if inDetail {
+            detailChipsCollapsed = true
             addedInCurrentCategory += added.count
             await say("Added \(joined(added)) to \(currentCategory?.label ?? "your topics"). Anything else, or tap Next?")
             prompt = .detail
@@ -853,6 +870,7 @@ final class OnboardingChatFlow: ObservableObject {
         addedInCurrentCategory = 0
         selectedDetails = []
         detailOffset = 0
+        detailChipsCollapsed = false
         guard !categoryQueue.isEmpty else {
             currentCategory = nil
             await done(userText: nil)
@@ -864,6 +882,11 @@ final class OnboardingChatFlow: ObservableObject {
         detailChoices = category.page(offset: 0)
         await say("For \(category.label), for example: \(category.example). Tap what you want, or type your own.")
         prompt = .detail
+    }
+
+    /// Brings the suggestions back after they were collapsed.
+    func showDetailIdeas() {
+        detailChipsCollapsed = false
     }
 
     func toggleDetail(_ label: String) {
@@ -2014,20 +2037,27 @@ private struct DetailCard: View {
 
     var body: some View {
         VStack(spacing: LucakuSpacing.sp2) {
-            CardBox {
-                CardTitle(
-                    title: flow.currentCategory?.label ?? "Details",
-                    subtitle: "\(flow.categoryNumber) of \(flow.categoryTotal). Tap to add, or type your own below."
-                )
-                WrapLayout {
-                    ForEach(flow.detailChoices, id: \.self) { item in
-                        Chip(title: item, isSelected: flow.selectedDetails.contains(item)) {
-                            flow.toggleDetail(item)
+            if !flow.detailChipsCollapsed {
+                CardBox {
+                    CardTitle(
+                        title: flow.currentCategory?.label ?? "Details",
+                        subtitle: "\(flow.categoryNumber) of \(flow.categoryTotal). Tap to add, or type your own below."
+                    )
+                    WrapLayout {
+                        ForEach(flow.detailChoices, id: \.self) { item in
+                            Chip(title: item, isSelected: flow.selectedDetails.contains(item)) {
+                                flow.toggleDetail(item)
+                            }
                         }
                     }
                 }
             }
             ChoiceButtons {
+                // Collapsed once the customer starts typing — see
+                // `detailChipsCollapsed`. One tap brings them back.
+                if flow.detailChipsCollapsed {
+                    SecondaryButton(title: "Show ideas") { flow.showDetailIdeas() }
+                }
                 PrimaryButton(title: flow.nextCategoryTitle) { Task { await flow.nextCategoryTapped() } }
                 // Offered only while there are ideas left to show. A button
                 // that answers "Here are a few more." with the same six chips
