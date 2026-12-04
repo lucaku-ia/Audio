@@ -107,6 +107,10 @@ struct OnboardingView: View {
                 .padding(.top, LucakuSpacing.sp3)
                 .padding(.bottom, LucakuSpacing.sp4)
             }
+            // A conversation hangs off the bottom of the screen; it does not
+            // start at the top with a void beneath it. That void was most of
+            // what made this screen feel unfinished.
+            .defaultScrollAnchor(.bottom)
             .statusBarFade()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: flow.messages.count) { _, _ in scrollToBottom(proxy) }
@@ -115,7 +119,7 @@ struct OnboardingView: View {
             .onChange(of: flow.vm.addedTopics.count) { _, _ in scrollToBottom(proxy) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            ChatHeader(status: flow.statusLine, step: flow.progressIndex)
+            ChatHeader(status: flow.statusLine)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             inputBar
@@ -374,10 +378,15 @@ final class OnboardingChatFlow: ObservableObject {
         }
     }
 
+    /// A line above the composer, only where it says something the
+    /// placeholder and the buttons do not.
+    ///
+    /// It used to repeat them. On the first screen it read "Type it, or tap
+    /// the mic and say it" above a field whose placeholder was already an
+    /// example, under a bubble that had just said the same sentence — three
+    /// times, one screen.
     var inputHint: String? {
         switch prompt {
-        case .start: return "Type it, or tap the mic and say it"
-        case .suggestions, .detail: return "Type or say “I'm done” anytime"
         case .time: return "Or type a time, like 6:45 am"
         default: return nil
         }
@@ -601,8 +610,25 @@ final class OnboardingChatFlow: ObservableObject {
             .filter { !$0.isEmpty }
     }
 
-    private func request(forTopic topic: String) -> String {
-        topic.count >= 5 ? topic : "Latest news on \(topic)"
+    /// Turns a tapped chip or a typed word into a request the AI Platform
+    /// can structure.
+    ///
+    /// This used to send anything five characters or longer through
+    /// untouched, and only wrap the short ones. Five was never about
+    /// language — it is the backend's minimum length — so "Savings",
+    /// "Bogota", "Taxes" and "Oceans" all went to the model as bare nouns
+    /// with no indication that news was wanted, and came back rejected as
+    /// too vague to research. The guided path was generating its own
+    /// rejections.
+    ///
+    /// Every topic is phrased as a request now, and the category comes along
+    /// when there is one: "Bogota" inside Local news asks for local news
+    /// about Bogota, which is what the person tapping it meant.
+    private func request(forTopic topic: String, in category: String? = nil) -> String {
+        if let category, !category.isEmpty {
+            return "Latest \(category.lowercased()) news about \(topic)"
+        }
+        return "Latest news about \(topic)"
     }
 
     func addTopics(from text: String) async {
@@ -630,7 +656,7 @@ final class OnboardingChatFlow: ObservableObject {
         var added: [String] = []
         var failedWithMessage = false
         for topic in specific {
-            if await vm.addRequest(text: request(forTopic: topic), label: topic, category: category, token: token) {
+            if await vm.addRequest(text: request(forTopic: topic, in: category), label: topic, category: category, token: token) {
                 added.append(topic)
             } else if await flushError() {
                 failedWithMessage = true
@@ -874,7 +900,7 @@ final class OnboardingChatFlow: ObservableObject {
     private func addSelectedDetails(token: String, category: OnboardingCategories.Spec) async {
         let labels = detailChoices.filter { selectedDetails.contains($0) }
         for label in labels {
-            if await vm.addRequest(text: request(forTopic: label), label: label, category: category.label, token: token) {
+            if await vm.addRequest(text: request(forTopic: label, in: category.label), label: label, category: category.label, token: token) {
                 addedInCurrentCategory += 1
             } else if await flushError() {
                 break
@@ -1154,11 +1180,11 @@ struct OnboardingPlace {
         regionCode: "CO", country: "Colombia",
         cities: ["Bogotá", "Medellín", "Cali", "Barranquilla", "Cartagena", "Santander",
                  "Bucaramanga", "Pereira", "Cúcuta", "Manizales", "Santa Marta", "Villavicencio"],
-        politics: ["Congress", "Elections", "The presidency", "Peace process", "Supreme Court", "Corruption cases",
-                   "The Senate", "Regional elections", "Tax reform", "Health reform", "Public security", "Foreign policy"],
-        markets: ["The peso and the dollar", "Ecopetrol", "Banco de la República rates", "Coffee prices", "Inflation", "CDTs",
-                  "The stock exchange", "Bancolombia", "Oil and gas", "Jobs and unemployment", "Housing prices", "Avianca"],
-        sports: ["Millonarios FC", "Atlético Nacional", "The national team", "Copa Libertadores", "Egan Bernal", "World Cup",
+        politics: ["Congress", "Elections", "Presidency", "Peace process", "Supreme Court", "Corruption cases",
+                   "Senate", "Regional elections", "Tax reform", "Health reform", "Public security", "Foreign policy"],
+        markets: ["Peso vs dollar", "Ecopetrol", "Banco de la República rates", "Coffee prices", "Inflation", "CDTs",
+                  "Stock exchange", "Bancolombia", "Oil and gas", "Jobs and unemployment", "Housing prices", "Avianca"],
+        sports: ["Millonarios FC", "Atlético Nacional", "National team", "Copa Libertadores", "Egan Bernal", "World Cup",
                  "Junior de Barranquilla", "América de Cali", "Deportivo Cali", "Liga BetPlay", "Colombian cycling", "Tour de France"]
     )
 
@@ -1166,11 +1192,11 @@ struct OnboardingPlace {
         regionCode: "MX", country: "Mexico",
         cities: ["Mexico City", "Guadalajara", "Monterrey", "Puebla", "Tijuana", "Mérida",
                  "Querétaro", "León", "Cancún", "Toluca", "San Luis Potosí", "Chihuahua"],
-        politics: ["Congress", "Elections", "The presidency", "Supreme Court", "Security policy", "State governors",
-                   "The Senate", "Local elections", "Judicial reform", "Energy policy", "Public spending", "Foreign policy"],
-        markets: ["The peso and the dollar", "Banxico rates", "Pemex", "The BMV", "Inflation", "Remittances",
+        politics: ["Congress", "Elections", "Presidency", "Supreme Court", "Security policy", "State governors",
+                   "Senate", "Local elections", "Judicial reform", "Energy policy", "Public spending", "Foreign policy"],
+        markets: ["Peso vs dollar", "Banxico rates", "Pemex", "BMV", "Inflation", "Remittances",
                   "Nearshoring", "América Móvil", "Jobs and wages", "Housing prices", "Oil prices", "Trade with the US"],
-        sports: ["Club América", "Chivas", "The national team", "Liga MX", "Canelo Álvarez", "World Cup",
+        sports: ["Club América", "Chivas", "National team", "Liga MX", "Canelo Álvarez", "World Cup",
                  "Cruz Azul", "Pumas", "Tigres", "Rayados de Monterrey", "Liga MX playoffs", "Formula 1"]
     )
 
@@ -1178,35 +1204,35 @@ struct OnboardingPlace {
         regionCode: "ES", country: "Spain",
         cities: ["Madrid", "Barcelona", "Valencia", "Seville", "Bilbao", "Málaga",
                  "Zaragoza", "Murcia", "Palma", "Las Palmas", "Alicante", "Valladolid"],
-        politics: ["Congreso", "Elections", "The government", "Catalonia", "Regional elections", "The courts",
-                   "The Senado", "Local elections", "The Basque Country", "Immigration policy", "Public spending", "Foreign policy"],
-        markets: ["The euro", "ECB rates", "The IBEX 35", "Inflation", "Santander", "Housing prices",
+        politics: ["Congreso", "Elections", "Government", "Catalonia", "Regional elections", "Courts",
+                   "Senado", "Local elections", "Basque Country", "Immigration policy", "Public spending", "Foreign policy"],
+        markets: ["Euro", "ECB rates", "IBEX 35", "Inflation", "Santander", "Housing prices",
                   "Jobs and unemployment", "Tourism", "Telefónica", "Iberdrola", "Energy prices", "Pensions"],
-        sports: ["Real Madrid", "FC Barcelona", "LaLiga", "The national team", "Champions League", "Carlos Alcaraz",
+        sports: ["Real Madrid", "FC Barcelona", "LaLiga", "National team", "Champions League", "Carlos Alcaraz",
                  "Atlético de Madrid", "Sevilla FC", "Athletic Club", "La Vuelta", "MotoGP", "Formula 1"]
     )
 
     static let unitedStates = OnboardingPlace(
-        regionCode: "US", country: "the United States",
+        regionCode: "US", country: "United States",
         cities: ["New York", "Los Angeles", "Chicago", "Houston", "Miami", "San Francisco",
                  "Washington DC", "Boston", "Seattle", "Atlanta", "Dallas", "Philadelphia"],
-        politics: ["Congress", "Elections", "The White House", "The Supreme Court", "State politics", "Immigration policy",
-                   "The Senate", "The House", "State governors", "Local elections", "Federal courts", "Foreign policy"],
-        markets: ["The Fed", "The S&P 500", "Inflation", "Interest rates", "Nvidia", "Oil prices",
-                  "The jobs report", "The housing market", "Tesla", "Apple", "Crypto", "The dollar"],
+        politics: ["Congress", "Elections", "White House", "Supreme Court", "State politics", "Immigration policy",
+                   "Senate", "House", "State governors", "Local elections", "Federal courts", "Foreign policy"],
+        markets: ["Fed", "S&P 500", "Inflation", "Interest rates", "Nvidia", "Oil prices",
+                  "Jobs report", "Housing market", "Tesla", "Apple", "Crypto", "Dollar"],
         sports: ["NFL", "NBA", "MLB", "College football", "Formula 1", "World Cup",
-                 "NHL", "March Madness", "The Olympics", "Tennis majors", "Golf majors", "MLS"]
+                 "NHL", "March Madness", "Olympics", "Tennis majors", "Golf majors", "MLS"]
     )
 
     static let argentina = OnboardingPlace(
         regionCode: "AR", country: "Argentina",
         cities: ["Buenos Aires", "Córdoba", "Rosario", "Mendoza", "La Plata", "Mar del Plata",
                  "Salta", "Tucumán", "Santa Fe", "Neuquén", "Bariloche", "Corrientes"],
-        politics: ["Congress", "Elections", "The presidency", "The provinces", "Economic reform", "The courts",
-                   "The Senate", "Provincial elections", "Labour reform", "Public spending", "Security policy", "Foreign policy"],
-        markets: ["The peso and the dollar", "Inflation", "BCRA rates", "The Merval", "YPF", "Country risk",
+        politics: ["Congress", "Elections", "Presidency", "Provinces", "Economic reform", "Courts",
+                   "Senate", "Provincial elections", "Labour reform", "Public spending", "Security policy", "Foreign policy"],
+        markets: ["Peso vs dollar", "Inflation", "BCRA rates", "Merval", "YPF", "Country risk",
                   "Vaca Muerta", "Agricultural exports", "Jobs and wages", "Housing prices", "Bonds", "Energy prices"],
-        sports: ["Boca Juniors", "River Plate", "The national team", "Lionel Messi", "Copa Libertadores", "World Cup",
+        sports: ["Boca Juniors", "River Plate", "National team", "Lionel Messi", "Copa Libertadores", "World Cup",
                  "Independiente", "Racing Club", "San Lorenzo", "Liga Profesional", "Los Pumas", "Formula 1"]
     )
 
@@ -1219,15 +1245,15 @@ struct OnboardingPlace {
             regionCode: "",
             country: country,
             cities: ["\(country) news", "Your city", "Local politics", "Transport", "Public safety", "Housing",
-                     "Schools", "Hospitals", "Local business", "Roadworks", "The weather", "Crime"],
-            politics: ["\(country) elections", "\(country) parliament", "The government", "The courts",
+                     "Schools", "Hospitals", "Local business", "Roadworks", "Weather", "Crime"],
+            politics: ["\(country) elections", "\(country) parliament", "Government", "Courts",
                        "Public spending", "Foreign policy",
-                       "Local elections", "The opposition", "Tax policy", "Health policy",
+                       "Local elections", "Opposition", "Tax policy", "Health policy",
                        "Immigration policy", "Corruption cases"],
-            markets: ["\(country) inflation", "\(country) interest rates", "The stock market",
-                      "The currency", "Jobs", "Housing prices",
+            markets: ["\(country) inflation", "\(country) interest rates", "Stock market",
+                      "Currency", "Jobs", "Housing prices",
                       "Energy prices", "Food prices", "Exports", "Banks", "Startups", "Wages"],
-            sports: ["\(country) national team", "The national league", "World Cup", "Champions League",
+            sports: ["\(country) national team", "National league", "World Cup", "Champions League",
                      "Formula 1", "Olympics",
                      "Tennis", "Athletics", "Basketball", "Cycling", "Rugby", "Golf"]
         )
@@ -1330,7 +1356,7 @@ enum OnboardingCategories {
                  example: "Congress, or the elections",
                  topics: place.politics),
             Spec(id: "world", label: "World", symbol: "globe",
-                 example: "the United States, or Ukraine",
+                 example: "United States, or Ukraine",
                  // The country you are in is not "world news" to you, so it is
                  // deliberately absent from this list.
                  topics: worldTopics(excluding: place)),
@@ -1374,9 +1400,9 @@ enum OnboardingCategories {
     /// Countries and regions, with the listener's own left out — it belongs in
     /// Local news, not World.
     private static func worldTopics(excluding place: OnboardingPlace) -> [String] {
-        let pool = ["The United States", "Europe", "China", "Latin America", "Ukraine",
-                    "The Middle East", "Venezuela", "Mexico", "Brazil", "India",
-                    "Russia", "Africa", "The United Kingdom", "Japan", "Canada", "The European Union"]
+        let pool = ["United States", "Europe", "China", "Latin America", "Ukraine",
+                    "Middle East", "Venezuela", "Mexico", "Brazil", "India",
+                    "Russia", "Africa", "United Kingdom", "Japan", "Canada", "European Union"]
         return Array(pool.filter { !$0.localizedCaseInsensitiveContains(place.country) }.prefix(12))
     }
 
@@ -1487,9 +1513,6 @@ private struct Avatar: View {
 
 private struct ChatHeader: View {
     let status: String
-    let step: Int
-
-    private let labels = ["Topics", "Details", "Delivery", "Style"]
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1507,23 +1530,13 @@ private struct ChatHeader: View {
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 4) {
-                ForEach(0..<4, id: \.self) { index in
-                    VStack(spacing: 4) {
-                        Capsule()
-                            .fill(index <= step ? LucakuColor.primaryFill : LucakuColor.borderSoft)
-                            .frame(height: 3)
-                        Text(labels[index])
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(index == step ? LucakuColor.textPrimary : LucakuColor.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .animation(LucakuMotion.house, value: step)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step + 1) of 4, \(labels[step])")
+            // The four-step progress bar that used to sit here — Topics,
+            // Details, Delivery, Style — was the most out-of-place thing on
+            // the screen. It is a web form wizard, and it told the person
+            // they were filling out a form while everything below it tried
+            // to be a conversation. No messaging app has one. `step` is kept
+            // on the type because the flow still reports progress; nothing
+            // draws it.
         }
         .padding(.horizontal, LucakuSpacing.sp4)
         .padding(.top, LucakuSpacing.sp2)
@@ -1553,17 +1566,15 @@ private struct MessageRow: View {
                     .foregroundStyle(LucakuColor.textPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
+                    // Filled, no outline. A hairline border around a white
+                    // bubble on a near-white ground is what made these read as
+                    // web elements rather than messages: no messaging app on
+                    // the phone draws one.
                     .background(
                         UnevenRoundedRectangle(
                             topLeadingRadius: 18, bottomLeadingRadius: 6,
                             bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous
-                        ).fill(LucakuColor.surface)
-                    )
-                    .overlay(
-                        UnevenRoundedRectangle(
-                            topLeadingRadius: 18, bottomLeadingRadius: 6,
-                            bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous
-                        ).strokeBorder(LucakuColor.borderSoft, lineWidth: 1)
+                        ).fill(LucakuColor.fill)
                     )
                 Spacer(minLength: 40)
             }
@@ -1603,8 +1614,10 @@ private struct TypingRow: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 40)
-            .background(Capsule().fill(LucakuColor.surface))
-            .overlay(Capsule().strokeBorder(LucakuColor.borderSoft, lineWidth: 1))
+            // Same fill as a message bubble: this is a bubble being written,
+            // and a white capsule with a border beside filled grey ones reads
+            // as a different kind of object.
+            .background(Capsule().fill(LucakuColor.fill))
             Spacer(minLength: 0)
         }
         .onReceive(timer) { _ in phase = (phase + 1) % 3 }
