@@ -153,11 +153,25 @@ struct NewsRowView: View {
 
     @State private var dx: CGFloat = 0
     @State private var tracking = false
+    /// True from the moment a drag is recognised until shortly after it
+    /// ends. SwiftUI delivers the button's tap on touch-up even when the
+    /// finger has travelled, so without this a swipe in either direction
+    /// opened the story: swiping right, where there is nothing to reveal,
+    /// looked exactly like a mis-tap.
+    @State private var swiping = false
+    /// Set when the first movement of a touch is mostly vertical. That touch
+    /// then belongs to the scroll view and this gesture ignores the rest of
+    /// it, instead of re-testing every frame and grabbing the list halfway
+    /// through a flick.
+    @State private var scrolling = false
 
     var body: some View {
         ZStack(alignment: .trailing) {
             swipeBackground
-            Button(action: onOpen) { rowContent }
+            Button {
+                guard !swiping else { return }
+                onOpen()
+            } label: { rowContent }
                 .buttonStyle(.plain)
                 .background(LucakuColor.surface)
                 .offset(x: dx)
@@ -229,19 +243,36 @@ struct NewsRowView: View {
     }
 
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 18)
             .onChanged { value in
+                guard !scrolling else { return }
                 if !tracking {
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    // Decide once, on the first movement that clears the
+                    // threshold, and stand down for the rest of this touch if
+                    // it was a scroll. Re-deciding every frame let a vertical
+                    // flick turn into a swipe partway down the screen.
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else {
+                        scrolling = true
+                        return
+                    }
                     tracking = true
+                    swiping = true
                 }
                 dx = max(-130, min(0, value.translation.width))
             }
             .onEnded { _ in
                 let commit = tracking && dx < -70
                 tracking = false
+                scrolling = false
                 withAnimation(.easeOut(duration: 0.25)) { dx = 0 }
                 if commit { onToggleRead() }
+                // Cleared after the button has had its chance to fire, so the
+                // tap that ends a swipe is swallowed rather than opening the
+                // story.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    swiping = false
+                }
             }
     }
 }
