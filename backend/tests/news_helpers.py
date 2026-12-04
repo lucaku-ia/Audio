@@ -21,8 +21,8 @@ def findings(headlines=("Arsenal beat Spurs 2-1",), *, no_news=False):
 
 
 def draft(title="Arsenal beat Spurs", *, summary="Arsenal win the derby 2-1.", urls=("https://example.com/0",),
-          category="sports", body="Full write-up."):
-    return ai_platform.NewsDraft(category=category, title=title, summary=summary, short_version="Short.",
+          category="sports", body="Full write-up.", short_version="Short."):
+    return ai_platform.NewsDraft(category=category, title=title, summary=summary, short_version=short_version,
                                  body=body, source_urls=list(urls), image_hint=None)
 
 

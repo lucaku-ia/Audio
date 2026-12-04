@@ -32,7 +32,9 @@ class NewsItem(Base):
     topic_key: Mapped[str] = mapped_column(String(300))
     category: Mapped[str] = mapped_column(String(40), index=True)  # one of news_pipeline.CATEGORIES
     title: Mapped[str] = mapped_column(String(300))
-    summary: Mapped[str] = mapped_column(String(70))  # two-line-friendly, hard cap 70 chars
+    # Three-line-friendly on a phone. clamp_summary keeps it to SUMMARY_MAX
+    # (110) as a finished sentence; the column leaves headroom above that.
+    summary: Mapped[str] = mapped_column(String(200))
     short_version: Mapped[str] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text)
     # [{"name": ..., "url": ...}] — at least one entry, enforced by the pipeline ("no source, no item").
