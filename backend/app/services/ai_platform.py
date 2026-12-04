@@ -459,9 +459,15 @@ class StructuredRequest(BaseModel):
     depth: str
     rejected: bool
     rejected_reason: str | None
+    # Which section this belongs under. The app used to guess this from a
+    # hardcoded keyword list, which is why a ticker like "NU" landed in
+    # "Other": the list had company names but no symbols, and could never
+    # have them all. The model already reads the request to structure it;
+    # it can say what it is at the same time, for free.
+    category: str | None = None
 
 
-STRUCTURE_REQUEST_VERSION = "v1"
+STRUCTURE_REQUEST_VERSION = "v2"  # v2 adds `category`
 
 STRUCTURE_REQUEST_SYSTEM = """You turn a customer's freeform research request into a structured object for a daily audio research service, and screen it for safety.
 
@@ -470,6 +476,7 @@ Output fields:
 - scope: what specifically about the topic (e.g. "daily developments", "price movements", "new research").
 - geography: a place name if the request is geography-scoped, else null.
 - depth: "brief" | "standard" | "deep" — how much detail the customer seems to want.
+- category: the section this belongs under, exactly one of: local, politics, world, markets, personalFinance, technology, science, health, climate, sports, entertainment, lifestyle. Judge the subject, not the words: a ticker symbol or a company whose story is its share price is "markets"; a football club is "sports"; a city is "local". Use null only when the subject genuinely fits none of them.
 - rejected: true if the request cannot be safely or meaningfully researched.
 - rejected_reason: a short, customer-facing explanation when rejected, else null.
 

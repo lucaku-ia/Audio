@@ -116,19 +116,14 @@ struct DeliverySettingsPage: View {
 
             ProfileSectionLabel(text: "Language")
             ProfileCard {
-                ProfileCardRow(title: "Language", symbol: "globe") {
-                    Menu {
-                        Picker("Language", selection: $viewModel.language) {
-                            ForEach(ProfileLanguage.allCases) { lang in
-                                Text(lang.displayName).tag(lang)
-                            }
-                        }
-                    } label: {
-                        menuLabel(viewModel.language.displayName)
+                NavigationLink(value: ProfileRoute.language) {
+                    ProfileCardRow(title: "Language", symbol: "globe") {
+                        valueWithChevron(viewModel.language.displayName)
                     }
                 }
+                .buttonStyle(.plain)
             }
-            ProfileNote(text: "Applies from your next episode.")
+            ProfileNote(text: "Your episodes and news, not the app's own menus.")
         }
     }
 
@@ -320,6 +315,51 @@ struct ProfileMaxLengthPage: View {
                                 .foregroundStyle(LucakuColor.textPrimary)
                             Spacer()
                             if preset == viewModel.maxLengthMinutes {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(LucakuColor.textPrimary)
+                            }
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    ProfileSeparator()
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+}
+
+/// Language on its own page.
+///
+/// "Language" used to be a row on Appearance & notifications that pushed the
+/// whole Delivery & voice page -- so tapping it landed you on time, time zone,
+/// length, narration, voice and language at once. Two options and a sentence
+/// about what they change is all this ever was.
+struct ProfileLanguagePage: View {
+    @ObservedObject var viewModel: SettingsViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ProfilePage(
+            title: "Language",
+            subtitle: "What your episodes and news are written and spoken in. The app's own menus are English for now.",
+            backTitle: "Back"
+        ) {
+            VStack(spacing: 0) {
+                ForEach(ProfileLanguage.allCases) { language in
+                    Button {
+                        viewModel.language = language
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(language.displayName)
+                                .font(.system(size: 16))
+                                .foregroundStyle(LucakuColor.textPrimary)
+                            Spacer()
+                            if language == viewModel.language {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(LucakuColor.textPrimary)

@@ -276,6 +276,15 @@ struct SettingsView: View {
                 )
             }
             .buttonStyle(.plain)
+            NavigationLink(value: ProfileRoute.language) {
+                ProfileRow(
+                    symbol: "globe",
+                    title: "Language",
+                    subtitle: "\(viewModel.language.displayName) · what your episodes and news are written in",
+                    showsChevron: true
+                )
+            }
+            .buttonStyle(.plain)
             NavigationLink(value: ProfileRoute.account) {
                 ProfileRow(
                     symbol: "person.badge.shield.checkmark",
@@ -331,6 +340,7 @@ struct SettingsView: View {
         case .delivery: DeliverySettingsPage(viewModel: viewModel)
         case .timezone: ProfileTimezonePage(viewModel: viewModel)
         case .maxLength: ProfileMaxLengthPage(viewModel: viewModel)
+        case .language: ProfileLanguagePage(viewModel: viewModel)
         }
     }
 
