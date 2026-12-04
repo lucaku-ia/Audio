@@ -229,6 +229,11 @@ struct RequestStructured: Decodable, Equatable {
     let scope: String
     let geography: String?
     let depth: String
+    /// The section this belongs under, decided by the model that read the
+    /// request. Optional: requests structured before this field existed do
+    /// not carry one, and those still fall back to the app's local keyword
+    /// guess in `InterestCatalog.categoryId`.
+    let category: String?
 }
 
 /// Matches backend/app/api/routes/requests.py's RequestOut — returned by

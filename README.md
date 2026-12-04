@@ -1352,6 +1352,14 @@ chip surviving the page change, "More ideas" disappearing once all twelve were
 shown, and the failure producing one honest error, a named list of what did not
 save, and an offer to retry.
 
+## Where a topic gets filed (and why "NU" was in Other)
+
+A followed topic's section used to be decided on the phone, by `InterestCatalog.categoryId` matching keywords against the request text. The list had company names (`tesla`, `amazon`) but no ticker symbols, so `NU` matched nothing and fell to "Other" — and no keyword list was ever going to have every symbol.
+
+`structure_request` (v2) now returns a `category` alongside topic/scope/geography/depth. It is already reading the request to structure it; naming the section costs nothing extra, and it judges the *subject* rather than the words — the prompt says so explicitly, with the ticker case as the example. `_structured_dict` keeps the value only if it is one of `news_pipeline.CATEGORIES`, otherwise falls back to the pipeline's own `infer_category`, otherwise `None`.
+
+The app prefers `structured.category` and keeps `InterestCatalog.categoryId` as the fallback, because requests structured before this field exists do not carry one. The only name that differs between the two vocabularies is `personalFinance` / `personal_finance`, mapped in `InterestCatalog.normalize`.
+
 ## Two-host episodes ("dialogue" narration style)
 
 `NarrationStyle.dialogue` makes an episode sound like two people talking rather than one person reading. It is one style among the existing four, selectable in onboarding and in Delivery & voice.

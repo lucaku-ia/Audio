@@ -33,6 +33,7 @@ enum ProfileRoute: Hashable {
     case delivery
     case timezone
     case maxLength
+    case language
 }
 
 /// Scaffold for every Profile sub-page: "< Profile" back button, large title,

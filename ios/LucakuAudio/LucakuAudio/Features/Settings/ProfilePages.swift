@@ -460,27 +460,35 @@ struct ProfileNotificationSettingsPage: View {
     @ObservedObject var viewModel: SettingsViewModel
     @ObservedObject var store: ProfileStore
 
+    @AppStorage(ProfilePrefs.remindOn) private var remindOn = true
+    @AppStorage(ProfilePrefs.readyOn) private var readyOn = true
+
+    /// Two things to be told about, and one switch for how.
+    ///
+    /// This page used to be three rows, two of them disabled and labelled
+    /// "Coming soon" with the same sentence under each -- which was wrong
+    /// twice over: the notices themselves already work (ProfileNotificationsPage
+    /// reads these very preferences to decide what to list), and a dead
+    /// control is worse than no control. They are live now, the repeated
+    /// boilerplate is gone, and each row says what you get rather than
+    /// naming an internal stage of the pipeline.
     var body: some View {
         ProfilePage(title: "Notifications") {
             VStack(spacing: 12) {
                 ProfileToggleRow(
-                    title: "Remind me before research starts",
-                    detail: "Coming soon. Reminders arrive once push is live for the app.",
-                    isOn: .constant(false)
+                    title: "Your episode is ready",
+                    detail: "When today's episode is finished.",
+                    isOn: $readyOn
                 )
-                .disabled(true)
-                .opacity(0.5)
                 ProfileSeparator()
                 ProfileToggleRow(
-                    title: "When my episode is ready",
-                    detail: "Coming soon. Reminders arrive once push is live for the app.",
-                    isOn: .constant(false)
+                    title: "Last call to add something",
+                    detail: "Shortly before today's episode is made, while you can still change it.",
+                    isOn: $remindOn
                 )
-                .disabled(true)
-                .opacity(0.5)
                 ProfileSeparator()
                 ProfileToggleRow(
-                    title: "Push notifications",
+                    title: "Send these as push",
                     detail: pushDetail,
                     isOn: Binding(
                         get: { store.isPushOn },
@@ -498,8 +506,8 @@ struct ProfileNotificationSettingsPage: View {
     private var pushDetail: String {
         switch store.pushStatus {
         case .denied: return "Off in iOS Settings. Tap to open them."
-        case .notDetermined: return "Allow Lucaku to send these as push notifications."
-        default: return "On. Manage sounds and banners in iOS Settings."
+        case .notDetermined: return "Off. They appear in the app either way."
+        default: return "On."
         }
     }
 }
@@ -544,7 +552,13 @@ struct ProfileAppearancePage: View {
         }
     }
 
-    private var notificationsValue: String { "Push" }
+    private var notificationsValue: String {
+        switch (readyOn, remindOn) {
+        case (true, true): return "Both on"
+        case (false, false): return "Off"
+        default: return "One on"
+        }
+    }
 
     private func appearanceTile(_ option: AppearancePreference) -> some View {
         let selected = appearanceRaw == option.rawValue

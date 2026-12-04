@@ -302,3 +302,29 @@ async def test_daily_cost_ceiling_stops_the_slot(full_db_session, monkeypatch):
     summary = await np_.run_scheduled_slot(db, now=NOW, ceiling=15.0)
 
     assert summary["ceiling_hit"] is True and rec.research_calls == []
+
+
+def test_structured_dict_keeps_the_models_category():
+    """A ticker is a markets story. The app used to decide this from a keyword
+    list with no symbols in it, so "NU" fell through to Other."""
+    from app.api.routes.requests import _structured_dict
+    from app.services.ai_platform import StructuredRequest
+
+    result = StructuredRequest(
+        topic="NU", scope="share price", geography=None, depth="standard",
+        rejected=False, rejected_reason=None, category="markets")
+    assert _structured_dict(result)["category"] == "markets"
+
+
+def test_structured_dict_falls_back_when_the_model_gives_no_category():
+    from app.api.routes.requests import _structured_dict
+    from app.services.ai_platform import StructuredRequest
+
+    base = dict(scope="daily developments", geography=None, depth="standard",
+                rejected=False, rejected_reason=None)
+    # Keyword inference still covers the obvious cases...
+    inferred = _structured_dict(StructuredRequest(topic="inflation", category=None, **base))
+    assert inferred["category"] == np_.infer_category("inflation daily developments")
+    # ...and an unusable value from the model is not passed through.
+    bogus = _structured_dict(StructuredRequest(topic="NU", category="finance-ish", **base))
+    assert bogus["category"] in (None, *np_.CATEGORIES)

@@ -153,7 +153,13 @@ final class InterestsViewModel: ObservableObject {
 
     private static func topic(from r: RequestOut) -> Topic {
         Topic(id: r.id, label: r.structured.topic, question: r.rawText,
-              categoryId: InterestCatalog.categoryId(for: r.structured.topic + " " + r.rawText))
+              // The backend's own category first. It was decided by the model
+              // that read the request, so it knows "NU" is a stock; the local
+              // list below is keyword matching and never had ticker symbols.
+              // Kept as the fallback for requests structured before the field
+              // existed.
+              categoryId: InterestCatalog.normalize(r.structured.category)
+                  ?? InterestCatalog.categoryId(for: r.structured.topic + " " + r.rawText))
     }
 
     private func recomputeCategories() {
@@ -456,6 +462,14 @@ enum InterestCatalog {
     static func followText(_ label: String) -> String { "Keep me up to date on \(label)." }
 
     /// Keyword categorisation, only used for the tile caption/colour/icon.
+    /// The backend's category names onto this app's category ids. They agree
+    /// everywhere except personalFinance, which is snake_case here.
+    static func normalize(_ backendCategory: String?) -> String? {
+        guard let backendCategory, !backendCategory.isEmpty else { return nil }
+        if backendCategory == "personalFinance" { return "personal_finance" }
+        return backendCategory
+    }
+
     static func categoryId(for text: String) -> String? {
         let t = text.lowercased()
         let rules: [(String, [String])] = [
