@@ -222,10 +222,10 @@ struct ProfileNotificationsPage: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(selected ? LucakuColor.bg : LucakuColor.textPrimary)
+                .foregroundStyle(selected ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
-                .background(Capsule().fill(selected ? LucakuColor.textPrimary : LucakuColor.fill))
+                .background(Capsule().fill(selected ? LucakuColor.primaryFill : LucakuColor.fill))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -441,10 +441,10 @@ struct ProfileNotificationsPage: View {
                 Image(systemName: symbol).font(.system(size: 13, weight: .bold))
                 Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(primary ? LucakuColor.bg : LucakuColor.textPrimary)
+            .foregroundStyle(primary ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .background(Capsule().fill(primary ? LucakuColor.textPrimary : Color.clear))
+            .background(Capsule().fill(primary ? LucakuColor.primaryFill : Color.clear))
             .overlay(Capsule().stroke(primary ? Color.clear : LucakuColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)

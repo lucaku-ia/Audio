@@ -55,7 +55,7 @@ struct SettingsView: View {
             }
             .task { await load() }
         }
-        .tint(LucakuColor.textPrimary)
+        .tint(LucakuColor.primaryFill)
     }
 
     // MARK: - Pieces

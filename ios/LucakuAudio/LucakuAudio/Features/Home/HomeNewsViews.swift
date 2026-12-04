@@ -205,7 +205,7 @@ struct NewsRowView: View {
         .padding(.trailing, LucakuSpacing.sp4)
         .overlay(alignment: .topLeading) {
             Circle()
-                .fill(LucakuColor.textPrimary)
+                .fill(LucakuColor.primaryFill)
                 .frame(width: 9, height: 9)
                 .padding(.leading, 7)
                 .padding(.top, 44)
@@ -292,7 +292,7 @@ struct NewsDetailView: View {
                         .foregroundStyle(LucakuColor.textPrimary)
                     ForEach(story.points, id: \.self) { point in
                         HStack(alignment: .top, spacing: 10) {
-                            Circle().fill(LucakuColor.textPrimary).frame(width: 7, height: 7).padding(.top, 8)
+                            Circle().fill(LucakuColor.primaryFill).frame(width: 7, height: 7).padding(.top, 8)
                             Text(point)
                                 .font(.system(size: 16))
                                 .foregroundStyle(LucakuColor.textPrimary)
@@ -359,7 +359,7 @@ struct NewsDetailView: View {
         }
         .background(LucakuColor.bg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .tint(LucakuColor.textPrimary)
+        .tint(LucakuColor.primaryFill)
         .onAppear { store.markRead(story) } // 3.7: opening clears the dot
         .task { await store.loadFeedback(for: story) }
         .sheet(isPresented: $showFeedback) {
@@ -399,10 +399,10 @@ struct NewsDetailView: View {
             if let toast {
                 Text(toast)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(LucakuColor.bg)
+                    .foregroundStyle(LucakuColor.onPrimaryFill)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(Capsule().fill(LucakuColor.textPrimary))
+                    .background(Capsule().fill(LucakuColor.primaryFill))
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
