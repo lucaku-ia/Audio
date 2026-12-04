@@ -286,22 +286,10 @@ struct NewsDetailView: View {
                         .foregroundStyle(LucakuColor.textSecondary)
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("The short version")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(LucakuColor.textPrimary)
-                    ForEach(story.points, id: \.self) { point in
-                        HStack(alignment: .top, spacing: 10) {
-                            Circle().fill(LucakuColor.primaryFill).frame(width: 7, height: 7).padding(.top, 8)
-                            Text(point)
-                                .font(.system(size: 16))
-                                .foregroundStyle(LucakuColor.textPrimary)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(LucakuSpacing.sp4)
-                .background(RoundedRectangle(cornerRadius: LucakuRadius.card, style: .continuous).fill(LucakuColor.surface))
+                // "The short version" -- a bulleted restatement -- used to sit
+                // here between the summary and the story. The story is already
+                // short, so it summarised something the reader could finish in
+                // the time it took to read the summary of it.
 
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(story.body, id: \.self) { paragraph in

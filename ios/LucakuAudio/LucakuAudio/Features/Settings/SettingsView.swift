@@ -37,6 +37,7 @@ struct SettingsView: View {
                     StatusBarFadeAnchor()
                     topBar
                     identity
+                    yourEpisodeCard
                     if !store.playableHistory.isEmpty { historySection }
                     downloadsCard
                     rows
@@ -200,6 +201,68 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 22)
+    }
+
+    /// The four settings that decide what tomorrow's episode is: when it
+    /// arrives, how long it runs, how it reads, who reads it.
+    ///
+    /// These used to sit on Interests as a grid of tiles above the topic
+    /// list, which left that screen carrying two unrelated jobs at once —
+    /// "what goes in" and "how it comes out" — and made it the busiest page
+    /// in the app. They belong with the rest of the account, and a page that
+    /// edits them already existed here: ProfileRoute.delivery had a
+    /// destination and nothing anywhere linked to it, so the whole page was
+    /// unreachable. Hence the duplicate on Interests.
+    private var yourEpisodeCard: some View {
+        NavigationLink(value: ProfileRoute.delivery) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("YOUR EPISODE")
+                        .font(.system(size: 12, weight: .semibold))
+                        .tracking(0.3)
+                        .foregroundStyle(LucakuColor.textSecondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LucakuColor.textTertiary)
+                }
+                HStack(spacing: 0) {
+                    episodeFact("clock", "Ready at",
+                                viewModel.hasDeliveryTime
+                                    ? ProfileFormat.time12(viewModel.deliveryTime) : "Not set")
+                    episodeFact("timer", "Length",
+                                viewModel.maxLengthMinutes.map { "\($0) min" } ?? "No limit")
+                    episodeFact("book", "Style", viewModel.narrationStyle.shortLabel)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(LucakuColor.surface)
+            )
+            .padding(.top, 14)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func episodeFact(_ symbol: String, _ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(LucakuColor.accent)
+                Text(label)
+                    .font(.system(size: 11))
+                    .foregroundStyle(LucakuColor.textSecondary)
+            }
+            Text(value)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(LucakuColor.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var rows: some View {

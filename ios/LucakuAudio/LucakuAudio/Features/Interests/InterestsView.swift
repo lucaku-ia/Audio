@@ -73,24 +73,13 @@ struct InterestsView: View {
                     .foregroundStyle(LucakuColor.textSecondary)
                     .padding(.top, 2)
 
-                sectionLabel("Your episode")
-                    .padding(.top, 22)
-
-                LazyVGrid(columns: tileColumns, spacing: 8) {
-                    ForEach(episodeTiles) { tile in
-                        EpisodeSettingTile(tile: tile)
-                    }
-                }
-
-                Text(researchNote)
-                    .font(.system(size: 13))
-                    .foregroundStyle(LucakuColor.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-                    .padding(.horizontal, 2)
-
+                // "Your episode" -- ready at, length, style, voice -- used to
+                // sit here as a grid of tiles. It gave this screen two
+                // unrelated jobs, "what goes in" and "how it comes out", and
+                // made it the busiest page in the app. Those settings live on
+                // Profile now, where the page that edits them already was.
                 followHeader
-                    .padding(.top, 22)
+                    .padding(.top, 18)
 
                 followCard
 
@@ -304,7 +293,7 @@ struct InterestsView: View {
             } else {
                 items = topics.map { topic in
                     FollowChipItem(id: "t:" + topic.id, label: topic.label, muted: false,
-                                   removable: true,
+                                   removable: !topic.pending, pending: topic.pending,
                                    remove: { Task { await removeTopic(topic) } })
                 }
             }
@@ -368,9 +357,15 @@ struct InterestsView: View {
 
     private func followChip(_ item: FollowChipItem) -> some View {
         HStack(spacing: 4) {
+            if item.pending {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(LucakuColor.textTertiary)
+            }
             Text(item.label)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(item.muted ? LucakuColor.textSecondary : LucakuColor.textPrimary)
+                .foregroundStyle(item.muted || item.pending
+                                 ? LucakuColor.textSecondary : LucakuColor.textPrimary)
                 .lineLimit(1)
             if isEditing && item.removable {
                 Button(action: item.remove) {
@@ -566,6 +561,9 @@ struct InterestsView: View {
         /// its own — drawn quieter than a real topic.
         let muted: Bool
         let removable: Bool
+        /// Shown but not saved yet — drawn faded, with no remove control,
+        /// because there is nothing on the server to remove.
+        var pending: Bool = false
         let remove: () -> Void
     }
 

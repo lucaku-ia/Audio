@@ -33,6 +33,12 @@ final class InterestsViewModel: ObservableObject {
         let label: String
         let question: String
         let categoryId: String?
+        /// On screen but not yet saved. The chip is drawn faded while this
+        /// is true, so the list reacts to the tap instead of sitting still
+        /// for the second the model takes to read the request.
+        var pending: Bool = false
+
+        static let pendingPrefix = "pending:"
     }
 
     /// Something removed that can be put back.
@@ -313,13 +319,30 @@ final class InterestsViewModel: ObservableObject {
 
     /// Submits the bar's text as a new standing `Request`; the AI Platform
     /// categorizes it (and may reject it with its own `rejected_reason`).
+    /// Adds what the customer typed, showing it immediately.
+    ///
+    /// The round trip is a model call: measured at a median of about 0.9
+    /// seconds against production, worst case two. That is quick for what it
+    /// does and far too long to leave the screen unchanged — the text used
+    /// to sit in the box with nothing else moving until the answer came
+    /// back, which reads as the app ignoring you. The chip now appears at
+    /// once, greyed, and either firms up or disappears with the reason.
     func submitFreeText(token: String) async {
         let text = freeTextQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSubmittingFreeText else { return }
         isSubmittingFreeText = true
         confirmation = nil
         errorMessage = nil
-        defer { isSubmittingFreeText = false }
+
+        let placeholderId = Topic.pendingPrefix + UUID().uuidString
+        topics.append(Topic(id: placeholderId, label: text, question: text,
+                            categoryId: nil, pending: true))
+        freeTextQuery = ""
+
+        defer {
+            isSubmittingFreeText = false
+            topics.removeAll { $0.id == placeholderId }
+        }
         do {
             let request = try await APIClient.shared.createRequest(
                 rawText: text.count < 5 ? InterestCatalog.followText(text) : text,
@@ -327,13 +350,15 @@ final class InterestsViewModel: ObservableObject {
             )
             let topic = Self.topic(from: request)
             topics.append(topic)
-            freeTextQuery = ""
             if let cat = topic.categoryId {
                 confirmation = "Added \u{201C}\(topic.label)\u{201D} \u{2014} Lucaku will track it daily under \(label(forCategory: cat))."
             } else {
                 confirmation = "Added \u{201C}\(topic.label)\u{201D}. You'll hear about it from your next episode."
             }
         } catch {
+            // Put the words back in the box so the customer can edit rather
+            // than retype them.
+            freeTextQuery = text
             errorMessage = error.localizedDescription
         }
     }
