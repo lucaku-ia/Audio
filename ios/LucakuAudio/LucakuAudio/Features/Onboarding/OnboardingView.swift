@@ -409,16 +409,32 @@ final class OnboardingChatFlow: ObservableObject {
         }
     }
 
-    /// Puts the conversation back. Returns false when there is nothing to
-    /// restore, or when the server has moved past the step the transcript
-    /// belongs to.
-    private func restoreChat() -> Bool {
+    /// What came back, so `begin()` knows whether it still has a question to
+    /// ask.
+    struct Restored {
+        /// The conversation is on screen again.
+        var history = false
+        /// It was left in the middle of the step the server still reports, so
+        /// the card that was showing is showing again and nothing needs
+        /// saying.
+        var atTheSamePoint = false
+    }
+
+    /// Puts the conversation back.
+    ///
+    /// The messages come back whatever step the server reports. An earlier
+    /// version threw the whole transcript away when the step had moved on,
+    /// which is exactly when a person most wants to see it: finish picking
+    /// topics, reach the delivery question, close the app, and everything
+    /// you had just done was gone. The step only decides whether the
+    /// *pending card* can be restored with it — a card belonging to an
+    /// earlier step would be answering a question the server has moved past.
+    private func restoreChat() -> Restored {
         guard let key = savedChatKey,
               let data = UserDefaults.standard.data(forKey: key),
               let saved = try? JSONDecoder().decode(SavedChat.self, from: data),
-              saved.step == vm.step.rawValue,
               !saved.messages.isEmpty
-        else { return false }
+        else { return Restored() }
 
         let byID = Dictionary(uniqueKeysWithValues: OnboardingCategories.all.map { ($0.id, $0) })
         messages = saved.messages
@@ -435,8 +451,14 @@ final class OnboardingChatFlow: ObservableObject {
         selectedCategoryIds = Set(saved.selectedCategoryIds)
         // A prompt that needs a category it no longer has would render an
         // empty card, so fall back to the topics question in that case.
+        guard saved.step == vm.step.rawValue else {
+            // History only: the caller asks the current step's question
+            // underneath it, so the conversation reads as one continuous
+            // thread rather than restarting.
+            return Restored(history: true, atTheSamePoint: false)
+        }
         prompt = (saved.prompt == .detail && currentCategory == nil) ? .start : saved.prompt
-        return true
+        return Restored(history: true, atTheSamePoint: true)
     }
 
     func forgetSavedChat() {
@@ -616,11 +638,15 @@ final class OnboardingChatFlow: ObservableObject {
         // mid-flow: a finished customer lands on Home. So the right thing to
         // show them is the chat as they left it, not a summary of it and not
         // the beginning of a new one.
-        if restoreChat() {
-            // The prompt card that was on screen is rendered from the state
-            // just restored; nothing needs to be said again.
+        let restored = restoreChat()
+        if restored.atTheSamePoint {
+            // The card that was on screen is rendered from the state just
+            // restored; nothing needs to be said again.
             return
         }
+        // With history on screen, "Welcome back" is wrong — they never left
+        // as far as the conversation is concerned.
+        let resuming = restored.history
 
         switch vm.step {
         case .consent:
@@ -644,17 +670,21 @@ final class OnboardingChatFlow: ObservableObject {
             // offering to finish. The button was right -- the account really
             // did have topics -- and the conversation above it was pretending
             // otherwise, which is what made the screen look broken.
-            if vm.activeRequestCount > 0 {
+            if resuming {
+                await askTopics()
+            } else if vm.activeRequestCount > 0 {
                 await resumeTopics()
             } else {
                 await greet()
                 await askTopics()
             }
         case .delivery:
-            await say("Welcome back. When do you want it ready each day?")
+            await say(resuming ? "Now, when do you want it ready each day?"
+                               : "Welcome back. When do you want it ready each day?")
             prompt = .time
         case .sound:
-            await say("Welcome back. And how should it sound and read?")
+            await say(resuming ? "And how should it sound and read?"
+                               : "Welcome back. And how should it sound and read?")
             prompt = .style
         case .confirm, .notifications, .tour, .done:
             prompt = .starting
