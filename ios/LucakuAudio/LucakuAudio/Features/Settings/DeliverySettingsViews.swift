@@ -41,7 +41,7 @@ struct DeliverySettingsPage: View {
                 }
                 if viewModel.hasDeliveryTime {
                     ProfileCardDivider(inset: 52)
-                    ProfileCardRow(title: "Time") {
+                    ProfileCardRow(title: "Time", alignsToSymbolColumn: true) {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) { showTimeWheel.toggle() }
                         } label: {

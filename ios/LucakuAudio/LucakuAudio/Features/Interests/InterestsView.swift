@@ -461,7 +461,7 @@ struct InterestsView: View {
             .padding(.leading, 14)
             .padding(.trailing, 6)
             .padding(.vertical, 6)
-            .background(Capsule().fill(LucakuColor.surface))
+            .background(Capsule().fill(LucakuColor.fill))
             .overlay(Capsule().strokeBorder(LucakuColor.borderSoft, lineWidth: 0.5))
 
             Button {

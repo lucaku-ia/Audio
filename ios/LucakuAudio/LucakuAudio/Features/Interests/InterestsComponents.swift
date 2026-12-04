@@ -225,7 +225,7 @@ struct AddTopicBar: View {
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSend: Bool { !trimmed.isEmpty && !isListening }
-    private var barBg: Color { scheme == .dark ? Color(white: 0.949) : LucakuColor.surface }
+    private var barBg: Color { scheme == .dark ? Color(white: 0.949) : LucakuColor.fill }
     private var barFg: Color { scheme == .dark ? Color(white: 0.067) : LucakuColor.textPrimary }
 
     var body: some View {
@@ -322,7 +322,7 @@ struct UndoSnackbar: View {
         .padding(.vertical, 8)
         .background(LucakuColor.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LucakuColor.borderSoft, lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .padding(.horizontal, 16)
     }
 }
