@@ -213,9 +213,9 @@ struct OnboardingView: View {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(LucakuColor.bg)
+                        .foregroundStyle(LucakuColor.onPrimaryFill)
                         .frame(width: 46, height: 46)
-                        .background(Circle().fill(LucakuColor.textPrimary))
+                        .background(Circle().fill(LucakuColor.primaryFill))
                         .opacity(inputIsEmpty ? 0.4 : 1)
                 }
                 .buttonStyle(.plain)
@@ -1475,12 +1475,12 @@ private struct Avatar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text("l").foregroundStyle(LucakuColor.bg)
+            Text("l").foregroundStyle(LucakuColor.onPrimaryFill)
             Text(".").foregroundStyle(LucakuColor.accent)
         }
         .font(.system(size: size * 0.55, weight: .heavy))
         .frame(width: size, height: size)
-        .background(Circle().fill(LucakuColor.textPrimary))
+        .background(Circle().fill(LucakuColor.primaryFill))
         .accessibilityHidden(true)
     }
 }
@@ -1511,7 +1511,7 @@ private struct ChatHeader: View {
                 ForEach(0..<4, id: \.self) { index in
                     VStack(spacing: 4) {
                         Capsule()
-                            .fill(index <= step ? LucakuColor.textPrimary : LucakuColor.borderSoft)
+                            .fill(index <= step ? LucakuColor.primaryFill : LucakuColor.borderSoft)
                             .frame(height: 3)
                         Text(labels[index])
                             .font(.system(size: 11, weight: .semibold))
@@ -1572,14 +1572,14 @@ private struct MessageRow: View {
                 Spacer(minLength: 60)
                 Text(message.text)
                     .font(.system(size: 16))
-                    .foregroundStyle(LucakuColor.bg)
+                    .foregroundStyle(LucakuColor.onPrimaryFill)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(
                         UnevenRoundedRectangle(
                             topLeadingRadius: 18, bottomLeadingRadius: 18,
                             bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous
-                        ).fill(LucakuColor.textPrimary)
+                        ).fill(LucakuColor.primaryFill)
                     )
             }
         }
@@ -1646,11 +1646,11 @@ private struct PrimaryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(LucakuColor.bg)
+                .foregroundStyle(LucakuColor.onPrimaryFill)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LucakuColor.textPrimary)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LucakuColor.primaryFill)
                 )
                 .opacity(isEnabled ? 1 : 0.4)
         }
@@ -1767,10 +1767,10 @@ private struct Chip: View {
                 }
                 Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(isSelected ? LucakuColor.bg : LucakuColor.textPrimary)
+            .foregroundStyle(isSelected ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: 38)
-            .background(Capsule().fill(isSelected ? LucakuColor.textPrimary : LucakuColor.fill))
+            .background(Capsule().fill(isSelected ? LucakuColor.primaryFill : LucakuColor.fill))
         }
         .buttonStyle(.plain)
     }
@@ -1970,11 +1970,11 @@ private struct CategoriesCard: View {
             HStack(spacing: 8) {
                 Image(systemName: selected ? "checkmark" : category.symbol)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(selected ? LucakuColor.bg : LucakuColor.icon)
+                    .foregroundStyle(selected ? LucakuColor.onPrimaryFill : LucakuColor.icon)
                     .frame(width: 30, height: 30)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(selected ? LucakuColor.textPrimary : LucakuColor.iconTile)
+                            .fill(selected ? LucakuColor.primaryFill : LucakuColor.iconTile)
                     )
                 Text(category.label)
                     .font(.system(size: 14, weight: .semibold))

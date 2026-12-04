@@ -253,9 +253,9 @@ struct ProfilePrimaryButton: View {
                         .font(.system(size: 17, weight: .bold))
                 }
             }
-            .foregroundStyle(LucakuColor.bg)
+            .foregroundStyle(LucakuColor.onPrimaryFill)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(LucakuColor.textPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(LucakuColor.primaryFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
@@ -274,9 +274,9 @@ struct ProfilePill: View {
             Text(title)
                 .font(.system(size: 14, weight: selected ? .bold : .medium))
                 .lineLimit(1)
-                .foregroundStyle(selected ? LucakuColor.bg : LucakuColor.textPrimary)
+                .foregroundStyle(selected ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(Capsule().fill(selected ? LucakuColor.textPrimary : Color.clear))
+                .background(Capsule().fill(selected ? LucakuColor.primaryFill : Color.clear))
                 .overlay(Capsule().stroke(selected ? Color.clear : LucakuColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)

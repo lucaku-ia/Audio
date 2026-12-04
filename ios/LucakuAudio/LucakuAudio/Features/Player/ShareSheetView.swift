@@ -238,9 +238,9 @@ struct ShareSheetView: View {
             Button { dismiss() } label: {
                 Text("Done")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(LucakuColor.bg)
+                    .foregroundStyle(LucakuColor.onPrimaryFill)
                     .frame(minWidth: 160, minHeight: 46)
-                    .background(Capsule().fill(LucakuColor.textPrimary))
+                    .background(Capsule().fill(LucakuColor.primaryFill))
             }
             .padding(.top, 10)
         }

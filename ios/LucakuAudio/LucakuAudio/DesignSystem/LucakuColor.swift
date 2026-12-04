@@ -55,9 +55,15 @@ public enum LucakuColor {
 
     // MARK: - Tokens
 
-    /// --bg — #F2F2F7 light / #000000 dark
+    /// --bg — #EFF2F3 light / #000000 dark
+    ///
+    /// Biased a few degrees toward `accent` rather than Apple's neutral
+    /// #F2F2F7. A grey that leans very slightly into the brand colour is most
+    /// of what separates a palette that looks designed from one that looks
+    /// assembled; at this saturation nobody can name the hue, they just stop
+    /// noticing the background.
     public static let bg = dynamic(
-        light: rgb(242, 242, 247),
+        light: rgb(239, 242, 243),
         dark: rgb(0, 0, 0)
     )
 
@@ -120,6 +126,21 @@ public enum LucakuColor {
         light: rgb(30, 100, 126, 0.16),
         dark: rgb(116, 185, 209, 0.24)
     )
+
+    /// --primary-fill — the surface of a primary action: a Play button, a
+    /// selected chip, a filled tab indicator.
+    ///
+    /// This did not exist. Every such control filled itself with
+    /// `textPrimary`, the ink colour, so the app's primary actions were pure
+    /// black while `accent` appeared on a microphone glyph and a play arrow
+    /// and nowhere else. Two identities on one screen, and neither read as
+    /// chosen. Emphasis and ink are different jobs and now have different
+    /// tokens: change this one line to restyle every primary action in the
+    /// app.
+    public static let primaryFill = accent
+
+    /// Foreground for anything drawn on top of `primaryFill`.
+    public static let onPrimaryFill = accentOn
 
     /// --accent-on — #FFFFFF light / #05262F dark
     /// (Foreground color to place on top of a solid `accent` fill.)
