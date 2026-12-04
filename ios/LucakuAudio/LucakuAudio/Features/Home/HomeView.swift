@@ -40,21 +40,37 @@ struct HomeView: View {
             ZStack {
                 LucakuColor.bg.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(spacing: 0) {
+                // A List, not a ScrollView, because the news rows inside it
+                // need `.swipeActions` and Apple's touch arbitration -- see
+                // NewsSectionView. Everything above the news is an ordinary
+                // row with its chrome stripped, so the screen looks the same.
+                List {
+                    Group {
                         StatusBarFadeAnchor()
-                        VStack(alignment: .leading, spacing: LucakuSpacing.sp6) {
-                            header
-                            content
-                        }
-                        .padding(.horizontal, LucakuSpacing.sp4)
-                        .padding(.top, LucakuSpacing.sp2)
-                        // No mini-player allowance here: MainTabView mounts
-                        // it as a bottom safe-area inset, so this scroll view
-                        // is already inset by its real height.
-                        .padding(.bottom, LucakuSpacing.sp8)
+                        header
+                        content
                     }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
+                                              bottom: 0, trailing: LucakuSpacing.sp4))
+                    // No mini-player allowance: MainTabView mounts it as a
+                    // bottom safe-area inset, so this list is already inset
+                    // by its real height.
+                    Color.clear
+                        .frame(height: LucakuSpacing.sp8)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 }
+                // Grouped, not plain: each day of news becomes a rounded,
+                // inset card -- the look the hand-built stack had, except the
+                // system draws it, so the insets and separators are right at
+                // every width without being hand-tuned.
+                .listStyle(.insetGrouped)
+                .listSectionSeparator(.hidden)
+                .environment(\.defaultMinListRowHeight, 0)
+                .scrollContentBackground(.hidden)
                 .statusBarFade()
             }
             .navigationTitle("Home")
@@ -201,10 +217,10 @@ struct HomeView: View {
         //   list rather than a shelf you scroll sideways past the news.
         //
         // Both still exist as components; nothing on Home mounts them.
-        NewsSectionView(store: news, onOpen: { story in
-            news.markRead(story)
-            storyPath.append(story)
-        })
+        // The rows are NavigationLinks now, so they push onto `storyPath`
+        // themselves through .navigationDestination below, and NewsDetailView
+        // marks the story read when it appears.
+        NewsSectionView(store: news)
     }
 
     // MARK: - State mapping

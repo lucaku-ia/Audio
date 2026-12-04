@@ -15,7 +15,7 @@ struct NewsItemOut: Decodable {
     /// One of the backend's CATEGORIES; same raw values as `NewsCategory`.
     let category: String
     let title: String
-    /// Hard-capped at 70 characters server-side (two lines in the feed).
+    /// A finished sentence, capped at 110 characters server-side.
     let summary: String
     /// Short text version, one idea per sentence or line.
     let shortVersion: String
@@ -43,11 +43,20 @@ struct NewsListOut: Decodable {
     let items: [NewsItemOut]
     let nextCursor: String?
     let noFollowMatch: Bool
+    /// Language the items are actually written in. Optional so older backends
+    /// still decode.
+    let language: String?
+    /// True when the caller asked for one language and got the other, because
+    /// nothing has been written in theirs yet. Without surfacing this,
+    /// switching to Spanish silently keeps serving English and reads as the
+    /// setting having done nothing at all.
+    let languageFallback: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case items
+        case items, language
         case nextCursor = "next_cursor"
         case noFollowMatch = "no_follow_match"
+        case languageFallback = "language_fallback"
     }
 }
 

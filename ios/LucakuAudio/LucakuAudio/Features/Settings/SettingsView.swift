@@ -271,7 +271,7 @@ struct SettingsView: View {
                 ProfileRow(
                     symbol: "circle.lefthalf.filled",
                     title: "Appearance & notifications",
-                    subtitle: "\(AppearancePreference(rawValue: appearanceRaw)?.displayName ?? "System") mode · notifications \(remindOn || readyOn ? "on" : "off") · \(viewModel.language.displayName)",
+                    subtitle: "\(AppearancePreference(rawValue: appearanceRaw)?.displayName ?? "System") mode · notifications \(remindOn || readyOn ? "on" : "off")",
                     showsChevron: true
                 )
             }

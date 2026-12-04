@@ -123,8 +123,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "El cambio de duración máxima se aplica desde tu próximo episodio.",
     },
     "profile_language_applies": {
-        "en": "Language updated for the app, the voice and the news immediately; episodes reflect it from the next one.",
-        "es": "Idioma actualizado de inmediato para la app, la voz y las noticias; los episodios lo reflejan desde el próximo.",
+        # Careful with "the app": the iOS interface is not localised -- every
+        # label in it is a hardcoded English literal. This setting changes the
+        # language your CONTENT is written and spoken in, nothing else, and
+        # saying otherwise is why it reads as "I changed it and nothing happened".
+        "en": "The voice and your news switch over now; episodes follow from the next one. The app's own menus are English only for the time being.",
+        "es": "La voz y tus noticias cambian ahora; los episodios, desde el próximo. Los menús de la app están solo en inglés por ahora.",
     },
     "profile_delivery_updated": {
         "en": "Delivery time updated — your next episode arrives {when} ({tz}).",

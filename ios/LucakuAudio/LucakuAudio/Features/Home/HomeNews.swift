@@ -128,8 +128,17 @@ protocol NewsRepository {
     func stories(token: String?, firstPage: NewsListOut?) async throws -> [NewsStory]
     /// True when the server filters by follows and owns the read state.
     var isLive: Bool { get }
+    /// True when the last fetch served the other language because nothing has
+    /// been written in the customer's yet. Surfaced so switching to Spanish
+    /// does not look like the setting did nothing.
+    var servedOtherLanguage: Bool { get }
     func setRead(id: String, read: Bool, token: String) async throws
     func markAllRead(token: String) async throws
+}
+
+extension NewsRepository {
+    /// Sample and preview repositories never fall back.
+    var servedOtherLanguage: Bool { false }
 }
 
 extension NewsRepository {
@@ -262,6 +271,9 @@ final class NewsStore: ObservableObject {
 
     /// True while the feed comes from the backend (server-filtered, server read state).
     @Published private(set) var isLive = false
+    /// Mirrors the repository after a load: the feed is in the other language
+    /// because nothing exists in the customer's yet.
+    @Published private(set) var servedOtherLanguage = false
 
     private let repository: NewsRepository
     private let fallback: NewsRepository
@@ -287,6 +299,7 @@ final class NewsStore: ObservableObject {
         if token != nil, let live = try? await repository.stories(token: token, firstPage: firstPage), !live.isEmpty {
             stories = live
             isLive = true
+            servedOtherLanguage = repository.servedOtherLanguage
             readIDs = Set(live.filter(\.serverRead).map(\.id))
             return
         }

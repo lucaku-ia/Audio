@@ -280,8 +280,28 @@ struct InterestsView: View {
             topicsByCategory[topic.categoryId ?? "other", default: []].append(topic)
         }
 
+        // Order matters more than it looks: this is a computed property, so it
+        // reruns on every view update. Iterating `topicsByCategory.keys` --
+        // which is what this used to do -- made the sections change places on
+        // their own, because Swift gives a Dictionary no stable key order.
+        //
+        // The order is now fixed and meaningful: the categories you follow, in
+        // the order you added them, then anything a topic implied but you never
+        // followed outright, in the catalogue's own order (alphabetical by name
+        // for anything the catalogue doesn't know).
         var ids = viewModel.standingInterests.map(\.id)
-        for key in topicsByCategory.keys where !ids.contains(key) { ids.append(key) }
+        let catalogueRank = Dictionary(
+            viewModel.allCategories.enumerated().map { ($1.id, $0) },
+            uniquingKeysWith: { a, _ in a })
+        let extras = topicsByCategory.keys.filter { !ids.contains($0) }.sorted { a, b in
+            switch (catalogueRank[a], catalogueRank[b]) {
+            case let (ra?, rb?): return ra < rb
+            case (nil, _?): return false
+            case (_?, nil): return true
+            case (nil, nil): return viewModel.label(forCategory: a) < viewModel.label(forCategory: b)
+            }
+        }
+        ids.append(contentsOf: extras)
 
         return ids.map { id in
             let topics = topicsByCategory[id] ?? []

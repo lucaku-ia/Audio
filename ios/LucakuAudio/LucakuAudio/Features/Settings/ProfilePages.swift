@@ -527,21 +527,11 @@ struct ProfileAppearancePage: View {
                     ProfileRow(symbol: "bell", title: "Notifications", value: notificationsValue, showsChevron: true)
                 }
                 .buttonStyle(.plain)
-                ProfileSeparator()
-                // Language saves with the Save control on Delivery & voice.
-                NavigationLink(value: ProfileRoute.delivery) {
-                    ProfileRow(symbol: "globe", title: "Language", value: viewModel.language.displayName, showsChevron: true)
-                }
-                .buttonStyle(.plain)
-                ProfileSeparator()
-                NavigationLink(value: ProfileRoute.delivery) {
-                    ProfileRow(
-                        symbol: "clock", title: "Delivery & voice",
-                        subtitle: "Time, time zone, length, narration, language",
-                        showsChevron: true
-                    )
-                }
-                .buttonStyle(.plain)
+                // Delivery & voice used to be linked from here, twice -- once
+                // under its own name and once as "Language", which went to the
+                // same page. Neither is appearance or notifications. Both live
+                // on the "Your episode" card on the Profile screen, which is
+                // where the things they change actually belong.
             }
         }
     }
