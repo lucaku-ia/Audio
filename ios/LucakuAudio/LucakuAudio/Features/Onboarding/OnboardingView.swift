@@ -1233,13 +1233,52 @@ struct OnboardingPlace {
         )
     }
 
-    /// The device's region, falling back to Colombia — the first market, and a
-    /// better default than a generic table for an app that ships in Spanish.
+    /// Where this person actually is, as best the phone can tell.
+    ///
+    /// This used to read `Locale.current.region` alone, and it was wrong for
+    /// the founder on his own phone: it offered New York, Los Angeles and
+    /// Chicago to someone sitting in Bogotá. The Region setting is a *store
+    /// and formatting* preference, not a location — people set it to the
+    /// United States once, for an App Store or a payment method, and never
+    /// look at it again. Trusting it means confidently showing a Colombian
+    /// customer the wrong country on the very first screen that asks them
+    /// what they care about.
+    ///
+    /// The time zone is the better signal. It is set from the actual network
+    /// and position, almost nobody overrides it, and it moves when you do.
+    /// Region stays as the fallback, and Colombia as the last resort — the
+    /// first market, and a better guess than a generic table for an app that
+    /// ships in Spanish.
     static var current: OnboardingPlace {
-        guard let code = Locale.current.region?.identifier else { return colombia }
-        if let match = known.first(where: { $0.regionCode == code }) { return match }
-        let name = Locale.current.localizedString(forRegionCode: code) ?? code
-        return generic(country: name)
+        if let code = inferredRegionCode {
+            if let match = known.first(where: { $0.regionCode == code }) { return match }
+            let name = Locale.current.localizedString(forRegionCode: code) ?? code
+            return generic(country: name)
+        }
+        return colombia
+    }
+
+    /// Time zone first, Region second.
+    static var inferredRegionCode: String? {
+        if let fromZone = regionCode(forTimeZone: TimeZone.current.identifier) { return fromZone }
+        return Locale.current.region?.identifier
+    }
+
+    /// Maps an IANA time-zone identifier onto one of the markets we have a
+    /// real list for. Deliberately only covers those: anywhere else falls
+    /// through to the Region setting, which is still better than nothing for
+    /// a country we have no table for anyway.
+    static func regionCode(forTimeZone identifier: String) -> String? {
+        let zones: [String: String] = [
+            "America/Bogota": "CO",
+            "America/Mexico_City": "MX", "America/Monterrey": "MX",
+            "America/Cancun": "MX", "America/Tijuana": "MX",
+            "Europe/Madrid": "ES", "Atlantic/Canary": "ES",
+            "America/Argentina/Buenos_Aires": "AR", "America/Buenos_Aires": "AR",
+        ]
+        if let exact = zones[identifier] { return exact }
+        if identifier.hasPrefix("America/Argentina/") { return "AR" }
+        return nil
     }
 }
 
