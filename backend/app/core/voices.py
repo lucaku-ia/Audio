@@ -137,6 +137,7 @@ def canonical_key(language: str | None, voice: str | None) -> str | None:
     option = _find(voice, language_for(language))
     return option.key if option else None
 
+
 def co_host_key(voice: str | None, language: str | None = None) -> str:
     """The second voice for a two-person episode: the other voice in the same
     language as `voice`.

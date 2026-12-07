@@ -1520,6 +1520,33 @@ Design: `docs/capsules-design.md` rev 3 sections 8.2/9 and `docs/cx-decisions.md
 
 **Tests:** `backend/tests/test_discovery.py` (fakes only).
 
+## Capsules and two-host episodes
+
+A two-host ("dialogue") block is still ONE block and therefore ONE capsule. The
+script holds `Name: line` turns; `ai_platform.synthesize` voices it turn by
+turn (host voice, then its co-host, one request per turn) and returns the same
+`(mp3, cost, word_timestamps)` tuple as a one-voice script, with timestamps
+shifted by the real duration of the turns before. Capsule voicing
+(`capsules._voice_one`) only calls `synthesize`, so nothing changes for it:
+the claim, lease token and attempt counting wrap the whole block; `duration_s`
+comes from the probed mp3 of the concatenated block (`real_duration_s`), and
+timestamps stay capsule-relative; `audio_url` is written once; the
+concatenated legacy file still joins capsule audio with the same
+`strip_mp3_container`. Invariants hold. Discovery audio reads one item with ONE
+voice (the item language's voice), unchanged.
+
+Risks for the Phase 1b iOS queue (documented, not redesigned):
+- A capsule can contain two speakers. `Block.script` keeps the `Name:` labels,
+  so any UI that shows the capsule text/transcript should strip or style them.
+- Word timestamps do not mark speaker changes; highlighting works, speaker
+  attribution is not available.
+- Voicing cost and latency scale with the number of turns (N provider calls per
+  capsule). A capsule failing or being blocked mid-dialogue leaves earlier
+  turns paid (AICall rows exist) but `VoicingOutcome.spent` is not incremented,
+  and a retry pays those turns again.
+- Duration is only known after voicing; dialogue pauses/overlaps are not
+  modelled, so the queue must use `duration_s`, never a words-per-minute guess.
+
 ## Suggested next steps
 
 **Status as of 2026-11-11, after the autonomous backend session.** Everything
