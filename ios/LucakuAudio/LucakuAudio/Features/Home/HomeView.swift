@@ -40,21 +40,53 @@ struct HomeView: View {
             ZStack {
                 LucakuColor.bg.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(spacing: 0) {
+                // A List, not a ScrollView, because the news rows inside it
+                // need `.swipeActions` and Apple's touch arbitration -- see
+                // NewsSectionView. Everything above the news is an ordinary
+                // row with its chrome stripped, so the screen looks the same.
+                List {
+                    Group {
                         StatusBarFadeAnchor()
-                        VStack(alignment: .leading, spacing: LucakuSpacing.sp6) {
-                            header
-                            content
-                        }
-                        .padding(.horizontal, LucakuSpacing.sp4)
-                        .padding(.top, LucakuSpacing.sp2)
-                        // No mini-player allowance here: MainTabView mounts
-                        // it as a bottom safe-area inset, so this scroll view
-                        // is already inset by its real height.
-                        .padding(.bottom, LucakuSpacing.sp8)
+                        header
+                        content
                     }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
+                                              bottom: 0, trailing: LucakuSpacing.sp4))
+                    // Outside the Group above on purpose: these rows want the
+                    // list's real chrome -- its separators and its swipe
+                    // arbitration -- not the stripped chrome the header and
+                    // the top card want.
+                    NewsSectionView(store: news)
+
+                    // No mini-player allowance: MainTabView mounts it as a
+                    // bottom safe-area inset, so this list is already inset
+                    // by its real height.
+                    Color.clear
+                        .frame(height: LucakuSpacing.sp8)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 }
+                // Plain, not grouped. `.insetGrouped` wraps each day of news
+                // in its own rounded card, which is the exact thing that made
+                // the screen read as flat: the episode card, each day of news
+                // and every chip all arrived as the same white rounded panel,
+                // so nothing led. Plain puts the stories straight on the page
+                // with hairline separators between them -- Mail and Apple
+                // News -- and leaves the episode card as the only object on
+                // the screen that is actually raised.
+                //
+                // The swipe-to-mark-read behaviour does not depend on the
+                // style: it comes from `.swipeActions` being declared at all,
+                // which is what makes the system's own recogniser claim the
+                // horizontal pan instead of the row's button. That holds the
+                // same under `.plain`.
+                .listStyle(.plain)
+                .listSectionSeparator(.hidden)
+                .environment(\.defaultMinListRowHeight, 0)
+                .scrollContentBackground(.hidden)
                 .statusBarFade()
             }
             .navigationTitle("Home")
@@ -66,7 +98,9 @@ struct HomeView: View {
                 NewsDetailView(story: story, store: news)
             }
             .task { await refresh() }
-            .task { await news.load(token: session.accessToken) }
+            // With a session, news loads from refresh() (it reuses home.news);
+            // without one, this shows the sample feed.
+            .task { if session.accessToken == nil { await news.load(token: nil) } }
             .task(id: viewModel.topics.count) {
                 news.setFollowedTopics(viewModel.topics.map { $0.structured.topic })
             }
@@ -199,10 +233,14 @@ struct HomeView: View {
         //   list rather than a shelf you scroll sideways past the news.
         //
         // Both still exist as components; nothing on Home mounts them.
-        NewsSectionView(store: news, onOpen: { story in
-            news.markRead(story)
-            storyPath.append(story)
-        })
+        //
+        // The news itself is NOT emitted here. It is a sibling of this whole
+        // group in the List below, because the group strips list chrome off
+        // everything it wraps -- including `.listRowSeparator(.hidden)`, which
+        // the news rows were silently inheriting. That was invisible under
+        // `.insetGrouped`, where the card shape separated the stories; under
+        // `.plain` it left every story in a day running into the next one
+        // with nothing between them.
     }
 
     // MARK: - State mapping
@@ -234,7 +272,11 @@ struct HomeView: View {
 
     private var topicLabels: [String] {
         var seen = Set<String>()
-        var labels = viewModel.topics.map { $0.structured.topic }.filter { seen.insert($0).inserted }
+        // Prefer the server's followed topics (GET /home); fall back to the requests list.
+        let source = viewModel.followedTopics.isEmpty
+            ? viewModel.topics.map { $0.structured.topic }
+            : viewModel.followedTopics.map(\.topic)
+        var labels = source.filter { seen.insert($0).inserted }
         if labels.isEmpty, debugState != nil {
             labels = ["Interest rates & savings", "Artificial intelligence", "Arsenal FC", "Space exploration"]
         }
@@ -361,6 +403,14 @@ struct HomeView: View {
     private func refresh(showSpinner: Bool = true) async {
         guard let token = session.accessToken else { return }
         await viewModel.load(token: token, showSpinner: showSpinner)
+        // Page 1 of the news rides along with /home; when it is absent (older
+        // backend) or Home failed, the store fetches /news itself.
+        // (Quiet background polls skip it.)
+        // Runs concurrently so it never delays loading the mini player below.
+        if showSpinner {
+            let firstPage = loadedHome?.news
+            Task { await news.load(token: token, firstPage: firstPage) }
+        }
 
         guard !playerViewModel.hasEpisode, case .loaded(let home) = viewModel.state else { return }
         let episodeId: String?

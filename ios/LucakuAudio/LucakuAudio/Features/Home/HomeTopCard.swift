@@ -63,10 +63,10 @@ private struct CardPrimaryButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)) }
                 Text(title).font(.system(size: 16, weight: .bold)).lineLimit(1)
             }
-            .foregroundStyle(LucakuColor.bg)
+            .foregroundStyle(LucakuColor.onPrimaryFill)
             .padding(.horizontal, 20)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 46)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LucakuColor.textPrimary))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LucakuColor.primaryFill))
         }
         .buttonStyle(.plain)
     }
@@ -97,7 +97,7 @@ private extension View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: LucakuRadius.card, style: .continuous).fill(LucakuColor.surface))
+            .background(RoundedRectangle(cornerRadius: LucakuRadius.card, style: .continuous).fill(LucakuColor.surfaceRaised))
     }
 }
 
@@ -171,7 +171,7 @@ struct HomeTopCard: View {
                         GeometryReader { proxy in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(LucakuColor.borderSoft)
-                                Capsule().fill(LucakuColor.textPrimary)
+                                Capsule().fill(LucakuColor.primaryFill)
                                     .frame(width: proxy.size.width * min(1, max(0, playbackFraction)))
                             }
                         }
@@ -278,12 +278,12 @@ struct HomeTopCard: View {
                     HStack(spacing: 12) {
                         ZStack {
                             Circle()
-                                .fill(index < current ? LucakuColor.textPrimary : Color.clear)
+                                .fill(index < current ? LucakuColor.primaryFill : Color.clear)
                                 .overlay(Circle().strokeBorder(index < current ? Color.clear : (index == current ? LucakuColor.textPrimary : LucakuColor.border), lineWidth: index == current ? 2 : 1.5))
                             if index < current {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(LucakuColor.bg)
+                                    .foregroundStyle(LucakuColor.onPrimaryFill)
                             }
                         }
                         .frame(width: 22, height: 22)

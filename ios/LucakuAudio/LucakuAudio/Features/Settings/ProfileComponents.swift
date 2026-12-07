@@ -33,6 +33,7 @@ enum ProfileRoute: Hashable {
     case delivery
     case timezone
     case maxLength
+    case language
 }
 
 /// Scaffold for every Profile sub-page: "< Profile" back button, large title,
@@ -191,12 +192,30 @@ struct ProfileNote: View {
     }
 }
 
-/// Rounded surface container for grouped rows (cards 16 pt).
+/// A group of related rows, bounded by hairlines.
+///
+/// This used to be a 16 pt rounded white panel. On a white page a panel the
+/// same colour as the page is just an invisible rectangle that pushes its rows
+/// 32 pt off the screen edge, so the group is now marked the way Settings and
+/// Mail mark one: rows running edge to edge, a hairline above and below, and
+/// the section label plus the gap above it doing the rest.
+///
+/// It cancels `ProfilePage`'s own 16 pt side padding so the rows reach the
+/// screen edge; each `ProfileCardRow` re-applies 16 internally, which is what
+/// lands every label — and every `ProfileCardDivider` — on the same 16 pt
+/// text margin as the page title above it.
 struct ProfileCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(spacing: 0, content: content)
-            .background(LucakuColor.surface, in: RoundedRectangle(cornerRadius: LucakuRadius.card, style: .continuous))
+            .background(LucakuColor.surface)
+            .overlay(alignment: .top) { hairline }
+            .overlay(alignment: .bottom) { hairline }
+            .padding(.horizontal, -16)
+    }
+
+    private var hairline: some View {
+        Rectangle().fill(LucakuColor.borderSoft).frame(height: 0.5)
     }
 }
 
@@ -205,6 +224,12 @@ struct ProfileCardRow<Trailing: View>: View {
     let title: String
     var symbol: String?
     var destructive = false
+    /// Keeps the icon column for a row that has no icon, so its label lines up
+    /// with the rows around it -- and with the separator above it, which is
+    /// inset past the icon. Without it a symbol-less row in a group of
+    /// symbolled ones sits 36 pt to the left of everything else, which is
+    /// visible the moment the group stops being a white panel.
+    var alignsToSymbolColumn = false
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
@@ -214,6 +239,8 @@ struct ProfileCardRow<Trailing: View>: View {
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(destructive ? LucakuColor.destructive : LucakuColor.icon)
                     .frame(width: 24)
+            } else if alignsToSymbolColumn {
+                Color.clear.frame(width: 24, height: 1)
             }
             Text(title)
                 .font(.system(size: 17))
@@ -253,9 +280,9 @@ struct ProfilePrimaryButton: View {
                         .font(.system(size: 17, weight: .bold))
                 }
             }
-            .foregroundStyle(LucakuColor.bg)
+            .foregroundStyle(LucakuColor.onPrimaryFill)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(LucakuColor.textPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(LucakuColor.primaryFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
@@ -274,9 +301,9 @@ struct ProfilePill: View {
             Text(title)
                 .font(.system(size: 14, weight: selected ? .bold : .medium))
                 .lineLimit(1)
-                .foregroundStyle(selected ? LucakuColor.bg : LucakuColor.textPrimary)
+                .foregroundStyle(selected ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(Capsule().fill(selected ? LucakuColor.textPrimary : Color.clear))
+                .background(Capsule().fill(selected ? LucakuColor.primaryFill : Color.clear))
                 .overlay(Capsule().stroke(selected ? Color.clear : LucakuColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)

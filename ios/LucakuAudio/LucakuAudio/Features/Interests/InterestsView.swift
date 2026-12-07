@@ -73,24 +73,13 @@ struct InterestsView: View {
                     .foregroundStyle(LucakuColor.textSecondary)
                     .padding(.top, 2)
 
-                sectionLabel("Your episode")
-                    .padding(.top, 22)
-
-                LazyVGrid(columns: tileColumns, spacing: 8) {
-                    ForEach(episodeTiles) { tile in
-                        EpisodeSettingTile(tile: tile)
-                    }
-                }
-
-                Text(researchNote)
-                    .font(.system(size: 13))
-                    .foregroundStyle(LucakuColor.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-                    .padding(.horizontal, 2)
-
+                // "Your episode" -- ready at, length, style, voice -- used to
+                // sit here as a grid of tiles. It gave this screen two
+                // unrelated jobs, "what goes in" and "how it comes out", and
+                // made it the busiest page in the app. Those settings live on
+                // Profile now, where the page that edits them already was.
                 followHeader
-                    .padding(.top, 22)
+                    .padding(.top, 18)
 
                 followCard
 
@@ -291,8 +280,28 @@ struct InterestsView: View {
             topicsByCategory[topic.categoryId ?? "other", default: []].append(topic)
         }
 
+        // Order matters more than it looks: this is a computed property, so it
+        // reruns on every view update. Iterating `topicsByCategory.keys` --
+        // which is what this used to do -- made the sections change places on
+        // their own, because Swift gives a Dictionary no stable key order.
+        //
+        // The order is now fixed and meaningful: the categories you follow, in
+        // the order you added them, then anything a topic implied but you never
+        // followed outright, in the catalogue's own order (alphabetical by name
+        // for anything the catalogue doesn't know).
         var ids = viewModel.standingInterests.map(\.id)
-        for key in topicsByCategory.keys where !ids.contains(key) { ids.append(key) }
+        let catalogueRank = Dictionary(
+            viewModel.allCategories.enumerated().map { ($1.id, $0) },
+            uniquingKeysWith: { a, _ in a })
+        let extras = topicsByCategory.keys.filter { !ids.contains($0) }.sorted { a, b in
+            switch (catalogueRank[a], catalogueRank[b]) {
+            case let (ra?, rb?): return ra < rb
+            case (nil, _?): return false
+            case (_?, nil): return true
+            case (nil, nil): return viewModel.label(forCategory: a) < viewModel.label(forCategory: b)
+            }
+        }
+        ids.append(contentsOf: extras)
 
         return ids.map { id in
             let topics = topicsByCategory[id] ?? []
@@ -304,7 +313,7 @@ struct InterestsView: View {
             } else {
                 items = topics.map { topic in
                     FollowChipItem(id: "t:" + topic.id, label: topic.label, muted: false,
-                                   removable: true,
+                                   removable: !topic.pending, pending: topic.pending,
                                    remove: { Task { await removeTopic(topic) } })
                 }
             }
@@ -368,9 +377,15 @@ struct InterestsView: View {
 
     private func followChip(_ item: FollowChipItem) -> some View {
         HStack(spacing: 4) {
+            if item.pending {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(LucakuColor.textTertiary)
+            }
             Text(item.label)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(item.muted ? LucakuColor.textSecondary : LucakuColor.textPrimary)
+                .foregroundStyle(item.muted || item.pending
+                                 ? LucakuColor.textSecondary : LucakuColor.textPrimary)
                 .lineLimit(1)
             if isEditing && item.removable {
                 Button(action: item.remove) {
@@ -446,7 +461,7 @@ struct InterestsView: View {
             .padding(.leading, 14)
             .padding(.trailing, 6)
             .padding(.vertical, 6)
-            .background(Capsule().fill(LucakuColor.surface))
+            .background(Capsule().fill(LucakuColor.fill))
             .overlay(Capsule().strokeBorder(LucakuColor.borderSoft, lineWidth: 0.5))
 
             Button {
@@ -566,6 +581,9 @@ struct InterestsView: View {
         /// its own — drawn quieter than a real topic.
         let muted: Bool
         let removable: Bool
+        /// Shown but not saved yet — drawn faded, with no remove control,
+        /// because there is nothing on the server to remove.
+        var pending: Bool = false
         let remove: () -> Void
     }
 

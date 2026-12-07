@@ -138,10 +138,10 @@ struct NowPlayingView: View {
                                 Text(option.label)
                                     .font(.system(size: 14, weight: .semibold))
                                     .monospacedDigit()
-                                    .foregroundStyle(option == viewModel.speed ? LucakuColor.bg : LucakuColor.textPrimary)
+                                    .foregroundStyle(option == viewModel.speed ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
                                     .frame(maxWidth: .infinity, minHeight: 36)
                                     .background(
-                                        Capsule().fill(option == viewModel.speed ? LucakuColor.textPrimary : LucakuColor.fill)
+                                        Capsule().fill(option == viewModel.speed ? LucakuColor.primaryFill : LucakuColor.fill)
                                     )
                             }
                             .buttonStyle(.plain)

@@ -12,6 +12,9 @@ class NarrationStyle(str, enum.Enum):
     news = "news"
     story = "story"
     casual = "casual"
+    # Two hosts talking, voiced by two voices. See app/services/dialogue.py;
+    # adding a value to this enum needs a row in migraciones.VALORES_ENUM_ESPERADOS.
+    dialogue = "dialogue"
 
 
 class Language(str, enum.Enum):

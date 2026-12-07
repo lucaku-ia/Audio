@@ -428,14 +428,28 @@ the manufacturing project, once here with `Cliente.intentos_fallidos`). The fix 
 place: `app/db/migraciones.py` has a declarative `COLUMNAS_ESPERADAS` list of
 `(table, column, sql_type)` applied as idempotent `ALTER TABLE` statements, and an
 `INDICES_ESPERADAS` list of `(table, index_name, CREATE INDEX statement)` applied the
-same idempotent, check-then-create way, both run after `create_all()`.
+same idempotent, check-then-create way, and an `ANCHOS_ESPERADOS` list of
+`(table, column, new_length)` for **widening** an existing `VARCHAR`, and a
+`VALORES_ESPERADOS`-style `VALORES_ENUM_ESPERADOS` list of `(enum type, value)`
+for adding a value to an existing Postgres `ENUM`. All four run after
+`create_all()`.
 
 **Any time you add a column to an existing model, add a row to `COLUMNAS_ESPERADAS`;
 any time you add a constraint or index to an existing table, add a row to
-`INDICES_ESPERADAS`,** in the same commit — or the next deploy will crash (missing
-column) or silently not enforce what you added (missing index/constraint) the moment
-it's relied on. Brand-new tables don't need an entry in either list — `create_all()`
-already creates them complete.
+`INDICES_ESPERADAS`; any time you raise a `String(n)` on an existing model, add a row
+to `ANCHOS_ESPERADOS`; any time you add a member to an enum on an existing model,
+add a row to `VALORES_ENUM_ESPERADOS`,** in the same commit — or the next deploy will crash (missing
+column), silently not enforce what you added (missing index/constraint), or fail on
+the first oversized write with `StringDataRightTruncationError` (unwidened varchar),
+or fail on the first row using the new member with `InvalidTextRepresentation`
+(unextended enum). Enum values are add-only: Postgres has no `DROP VALUE`.
+Brand-new tables don't need an entry in any list — `create_all()` already creates them
+complete. `ANCHOS_ESPERADOS` only ever widens: it skips a column that is already at
+least that wide, because shrinking would truncate rows already stored.
+
+The test fixtures (`tests/conftest.py`) run `ejecutar_migraciones` after `create_all`
+for the same reason — the local test database persists between runs, so without it a
+model change passes the suite and fails on the first real write.
 
 ## Running locally
 
@@ -719,6 +733,54 @@ scale, the Apple Podcasts chapter-list pattern used as the model for Lucaku's
 for the synthesized spec these screens were built from. These files aren't
 committed to this repo (they were produced as local design artifacts this
 session) — ask if you need them moved in.
+
+### The strip-back pass (2026-12-04)
+
+Founder feedback on the shipped app: *"The look and feel still feels like an AI
+app with low to non design. Not sure how to improve tbh. Like maybe white
+background? Not sure tbh."*
+
+The diagnosis was not the colour. It was that **every element had the same
+visual weight** — the episode card, each day of news, every settings group and
+every chip arrived as the same white rounded panel on the same light-grey
+ground, with the same radius. Nothing was louder than anything else, so nothing
+led, and a screen with no hierarchy reads as generated rather than designed.
+
+The fix is one token plus its consequences. Light `bg` went from `#EFF2F3` to
+`#FFFFFF` — the same value as `surface` — so in light mode a card's background
+now matches the page behind it and **every one of those panels disappears at
+once**. What is left is type, space and hairlines. Then:
+
+- **`surfaceRaised` is new**, and is the only surface still allowed to sit above
+  the page: today's episode card, and the pre-iOS-26 mini player. One raised
+  object per screen.
+- **Controls moved to `fill`** (the system's control-track grey) wherever they
+  were using `surface` and would otherwise have become invisible shapes on
+  white: the Interests search bar, the "Today" capsule, the onboarding chips.
+- **Home's news list is `.plain`, not `.insetGrouped`.** Grouped wrapped each
+  day in its own rounded card — the exact thing being removed. Plain puts the
+  stories straight on the page with hairline separators, like Mail and Apple
+  News. The swipe-to-mark-read arbitration survives the change untouched,
+  because it comes from `.swipeActions` being *declared*, not from the list
+  style; verified by swiping in the Simulator after the switch.
+- **`ProfileCard` is no longer a card.** It was a 16 pt rounded white panel; on
+  a white page that is an invisible rectangle that also pushed its rows 32 pt
+  off the screen edge. It now cancels the page's side padding and draws a
+  hairline above and below, so rows run edge to edge with their labels on the
+  same 16 pt margin as the page title — which is how Settings marks a group.
+
+**The shadows were not the problem, and none were removed.** An audit found
+exactly seven in the app, and six are on controls or genuinely floating
+elements that earn them (the segmented control's selected segment, the scrubber
+thumb, the play button, the mini player, two on Login). Only the Interests save
+bar's was changed — from 25% to 12% black, because 25% was tuned against the old
+grey ground and reads as someone else's drop shadow on white.
+
+Two things only dark mode could catch, both fixed in the same pass: the news
+rows were painting `surface`, which was invisible in light (it equalled `bg`)
+but in dark turned the feed into a grey slab starting at the first story — they
+are on `bg` now; and the day header, which a plain list pins, picked up the
+system's own grey material as it slid, so it paints `bg` too.
 
 **player_v3.html's `:root` token block is the canonical source of truth** for
 every color and radius value used anywhere in the app — the Swift translation
@@ -1338,13 +1400,51 @@ chip surviving the page change, "More ideas" disappearing once all twelve were
 shown, and the failure producing one honest error, a named list of what did not
 save, and an offer to retry.
 
+## Where a topic gets filed (and why "NU" was in Other)
+
+A followed topic's section used to be decided on the phone, by `InterestCatalog.categoryId` matching keywords against the request text. The list had company names (`tesla`, `amazon`) but no ticker symbols, so `NU` matched nothing and fell to "Other" — and no keyword list was ever going to have every symbol.
+
+`structure_request` (v2) now returns a `category` alongside topic/scope/geography/depth. It is already reading the request to structure it; naming the section costs nothing extra, and it judges the *subject* rather than the words — the prompt says so explicitly, with the ticker case as the example. `_structured_dict` keeps the value only if it is one of `news_pipeline.CATEGORIES`, otherwise falls back to the pipeline's own `infer_category`, otherwise `None`.
+
+The app prefers `structured.category` and keeps `InterestCatalog.categoryId` as the fallback, because requests structured before this field exists do not carry one. The only name that differs between the two vocabularies is `personalFinance` / `personal_finance`, mapped in `InterestCatalog.normalize`.
+
+## Two-host episodes ("dialogue" narration style)
+
+`NarrationStyle.dialogue` makes an episode sound like two people talking rather than one person reading. It is one style among the existing four, selectable in onboarding and in Delivery & voice.
+
+**The script carries the structure.** `write_block` appends `_DIALOGUE_FORMAT` to its system prompt for this style only, naming the two hosts after the voices that will actually speak them (`Valentina` and `Andrés` for `es`), and requires every turn to start on its own line as `Name: what they say`. The rules are deliberately restrictive — short alternating turns, the second host asks what it means, every fact still from the findings, no chit-chat, no stage directions — because the failure mode of "make it conversational" is padding, and padding is what the listener is paying for in seconds.
+
+**The labels are load-bearing, not decoration.** `app/services/dialogue.py` parses them to decide which voice says which line:
+
+- `parse_turns` returns `[]` unless the script is a conversation *throughout*: two or more turns, exactly two distinct speakers, and no prose before the first label. Half a dialogue voiced as a dialogue is worse than none. The label pattern is narrow enough that `In other news:` and `9:30` are not speakers.
+- `assign_voices` maps speakers to voices by **order of appearance**, not by name, so the writer's choice of names cannot break the mapping. Whoever speaks first gets the customer's own voice; the other gets `voices.co_host_key(...)`, which is simply the other voice in the same language (each language's catalogue is a pair).
+
+**Synthesis.** `ai_platform.synthesize` is now a dispatcher: a script with turns is voiced one turn at a time by `_synthesize_one` and joined with `dialogue.concat_mp3` (the later parts' ID3/Xing containers stripped, the same way the episode file is built); anything else takes the single-voice path with its body unchanged. Word timestamps are offset by the running duration of the preceding turns, so the Player's highlighting stays in sync across speaker changes. **The return shape is identical either way, so no caller knows which happened** — `capsules._voice_one` was not touched.
+
+**Cost is unchanged; request count is not.** ElevenLabs bills per character and the turns are the same characters as the whole script, so a two-host block costs what a one-host block costs. It does make one HTTP request per turn instead of one per block.
+
+**When the model does not comply** — no labels in the script — `parse_turns` returns `[]`, the block is voiced by one voice, and the episode is still correct. That is a silent downgrade of something the customer explicitly chose, so `write_block` logs a warning naming the `request_id`.
+
+## First episode: always now
+
+`POST /api/onboarding/confirm` generates the first episode immediately, whatever delivery time was chosen. The daily schedule starts from the next occurrence of that time.
+
+This used to branch on the clock: a delivery time more than 60 minutes away took a `scheduled` path and waited for `app.services.scheduler`'s ticker to create the job at T-60. For someone finishing onboarding at 11pm having picked 7am, that is an eight-hour wait before the app contains anything at all — on the screen where they decide whether the product does anything. The `scheduled` path is gone from this endpoint; `ConfirmationOut.path` is always `on_demand`. It costs one extra episode per customer, once.
+
 ## News feed
 
 Backs the iOS Home news section (replaces `SampleNewsRepository`). News is **topic-keyed, not customer-keyed**: items are written once per topic and shared by every follower, so cost does not grow with follower count. Only read state is per customer.
 
-**Tables** (`app/models/news.py`, created by `create_all`): `news_items` (topic_key, category, title, `summary` <= 70 chars, short_version, body, `sources` JSON `[{name,url}]`, image_hint, published_at, slot, cluster_id; index `(topic_key, published_at)`), `news_read_states` (unique `(cliente_id, news_id)`), `news_runs` (unique `(topic_key, run_date, slot)`, the idempotency record).
+**Tables** (`app/models/news.py`, created by `create_all`): `news_items` (topic_key, category, title, `summary` <= 110 chars (column `varchar(200)`), short_version, body, `sources` JSON `[{name,url}]`, image_hint, published_at, slot, cluster_id; index `(topic_key, published_at)`), `news_read_states` (unique `(cliente_id, news_id)`), `news_runs` (unique `(topic_key, run_date, slot)`, the idempotency record).
 
-**Pipeline** (`app/services/news_pipeline.py`): research through `ai_platform.research_topic` (web_search + shared `findings_store`) -> cluster near-duplicate headlines -> drop stories already published for the topic in the last 3 days -> `ai_platform.write_news_items` (prompt `news_write` in the prompt registry, max 3 items) -> grounding check: every cited URL must come from the research, and an item with no source URL is never stored. Summaries are clamped to 70 chars. Research uses Claude web search, not a licensed news API.
+**Pipeline** (`app/services/news_pipeline.py`): research through `ai_platform.research_topic` (web_search + shared `findings_store`) -> cluster near-duplicate headlines -> drop stories already published for the topic in the last 3 days -> `ai_platform.write_news_items` (prompt `news_write` in the prompt registry, max 3 items) -> grounding check: every cited URL must come from the research, and an item with no source URL is never stored. Research uses Claude web search, not a licensed news API.
+
+**The summary is a finished sentence, and it is not the headline again.** Two rules, because the summary is the only thing a scanning reader gets beyond the title:
+
+- *It ends.* `clamp_summary` never appends an ellipsis. Over `SUMMARY_MAX` (110) it drops whole sentences from the end; only when the first sentence alone is too long does it cut inside one, preferring the last comma or semicolon over a bare word boundary, and it always closes with a full stop. The old behaviour — a hard 70-char cut plus `…` — made every card read like a headline that got truncated.
+- *It adds something.* `news_write` (v2) is told the summary must carry the story forward from the title and never restate it. The pipeline checks: `title_similarity(title, summary) >= SUMMARY_ECHO_THRESHOLD` (0.7, looser than the 0.6 dedup threshold because a summary legitimately shares the headline's subject) falls back to the first sentence of `short_version`, which is written separately and opens on the next fact. If that also echoes, the item is dropped like any other shape failure.
+
+The iOS row gives the summary three lines (`HomeNewsViews.swift`), sized so a 110-char sentence never clips.
 
 **Slots (per customer timezone)**: the scheduler (`NEWS_SCHEDULER_ENABLED`, default on; `NEWS_MAX_TOPICS_PER_SLOT`, default 60 per `(date, slot)`) checks every 10 min. For each distinct follower timezone (`Profile.delivery_timezone`, an IANA name; a customer with no profile or an invalid zone counts as UTC) it finds the slot open in that zone's local time: `0500` (local 05:00-12:59) and `1300` (local 13:00-23:59); local 00:00-04:59 is quiet and schedules nothing. The unit of work stays `(topic_key, date, slot)` where `date` is the local date in the zone that opened the slot. Zones landing on the same `(date, slot)` are merged, so a topic followed by 50 customers in Bogota is researched once, and a topic followed in Bogota and Madrid runs once per distinct `(local date, slot)`, never per customer. A `(topic, date, slot)` runs once, so repeated ticks and restarts are safe. The first claim is the unique insert into `news_runs`; re-claims (a `failed` run after a 45 min backoff, or a `running` run stale for 30 min) are one atomic conditional `UPDATE ... RETURNING`, capped at 3 attempts per key, so two replicas never both run a slot and failures cannot loop on paid searches. A research parse failure is reported as `failed` and is never cached. `NEWS_SCHEDULER_ENABLED` is read at every tick (runtime kill switch) and `NEWS_DAILY_COST_CEILING_USD` (default 15) stops a slot once the day's recorded run cost reaches it. On demand: `POST /api/internal/news/run?topic=...&slot=0500|1300|adhoc&timezone=America/Bogota` (internal key, same as other internal routes; `timezone` picks the default slot and run date, UTC if omitted).
 

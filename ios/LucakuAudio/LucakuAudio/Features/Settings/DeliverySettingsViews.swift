@@ -6,6 +6,13 @@ import SwiftUI
 // narration style, language, delivery time / timezone, max length).
 
 struct DeliverySettingsPage: View {
+    /// The stored value is a catalogue key ("valentina"), not something to
+    /// show anyone.
+    static func voiceName(_ id: String) -> String {
+        InterestsViewModel.Voice.catalogue.first { $0.id == id }?.name
+            ?? InterestsViewModel.Voice.catalogue.first?.name ?? "Default"
+    }
+
     @ObservedObject var viewModel: SettingsViewModel
     @EnvironmentObject private var session: SessionStore
     @State private var showTimeWheel = false
@@ -34,7 +41,7 @@ struct DeliverySettingsPage: View {
                 }
                 if viewModel.hasDeliveryTime {
                     ProfileCardDivider(inset: 52)
-                    ProfileCardRow(title: "Time") {
+                    ProfileCardRow(title: "Time", alignsToSymbolColumn: true) {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) { showTimeWheel.toggle() }
                         } label: {
@@ -87,33 +94,36 @@ struct DeliverySettingsPage: View {
                     }
                 }
                 ProfileCardDivider(inset: 52)
-                ProfileCardRow(title: "Voice ID", symbol: "waveform") {
-                    TextField("Not set", text: $viewModel.voiceId)
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .font(.system(size: 17))
-                        .foregroundStyle(LucakuColor.textSecondary)
-                        .frame(maxWidth: 170)
-                }
-            }
-            ProfileNote(text: "There's no voice catalogue yet. Enter a voice ID directly if you have one.")
-
-            ProfileSectionLabel(text: "Language")
-            ProfileCard {
-                ProfileCardRow(title: "Language", symbol: "globe") {
+                // Was a free-text "Voice ID" field with the note "There's no
+                // voice catalogue yet. Enter a voice ID directly if you have
+                // one." That is a developer control: nobody using the app
+                // knows what a voice id is, and the catalogue it says does
+                // not exist has existed for a while -- onboarding has been
+                // offering Valentina and Andres by name the whole time.
+                ProfileCardRow(title: "Voice", symbol: "waveform") {
                     Menu {
-                        Picker("Language", selection: $viewModel.language) {
-                            ForEach(ProfileLanguage.allCases) { lang in
-                                Text(lang.displayName).tag(lang)
+                        Picker("Voice", selection: $viewModel.voiceId) {
+                            ForEach(InterestsViewModel.Voice.catalogue, id: \.id) { voice in
+                                Text(voice.name).tag(voice.id)
                             }
                         }
                     } label: {
-                        menuLabel(viewModel.language.displayName)
+                        menuLabel(Self.voiceName(viewModel.voiceId))
                     }
                 }
             }
-            ProfileNote(text: "Applies from your next episode.")
+            ProfileNote(text: "The voice that reads your episode.")
+
+            ProfileSectionLabel(text: "Language")
+            ProfileCard {
+                NavigationLink(value: ProfileRoute.language) {
+                    ProfileCardRow(title: "Language", symbol: "globe") {
+                        valueWithChevron(viewModel.language.displayName)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            ProfileNote(text: "Your episodes and news, not the app's own menus.")
         }
     }
 
@@ -305,6 +315,51 @@ struct ProfileMaxLengthPage: View {
                                 .foregroundStyle(LucakuColor.textPrimary)
                             Spacer()
                             if preset == viewModel.maxLengthMinutes {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(LucakuColor.textPrimary)
+                            }
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    ProfileSeparator()
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+}
+
+/// Language on its own page.
+///
+/// "Language" used to be a row on Appearance & notifications that pushed the
+/// whole Delivery & voice page -- so tapping it landed you on time, time zone,
+/// length, narration, voice and language at once. Two options and a sentence
+/// about what they change is all this ever was.
+struct ProfileLanguagePage: View {
+    @ObservedObject var viewModel: SettingsViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ProfilePage(
+            title: "Language",
+            subtitle: "What your episodes and news are written and spoken in. The app's own menus are English for now.",
+            backTitle: "Back"
+        ) {
+            VStack(spacing: 0) {
+                ForEach(ProfileLanguage.allCases) { language in
+                    Button {
+                        viewModel.language = language
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(language.displayName)
+                                .font(.system(size: 16))
+                                .foregroundStyle(LucakuColor.textPrimary)
+                            Spacer()
+                            if language == viewModel.language {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(LucakuColor.textPrimary)

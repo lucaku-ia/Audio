@@ -180,11 +180,11 @@ struct FollowChip: View {
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
             }
-            .foregroundStyle(isOn ? LucakuColor.bg : LucakuColor.textPrimary)
+            .foregroundStyle(isOn ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
             .padding(.leading, 10)
             .padding(.trailing, 14)
             .frame(minHeight: minHeight)
-            .background(Capsule().fill(isOn ? LucakuColor.textPrimary : Color.clear))
+            .background(Capsule().fill(isOn ? LucakuColor.primaryFill : Color.clear))
             .overlay(Capsule().strokeBorder(isOn ? LucakuColor.textPrimary : LucakuColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -203,9 +203,9 @@ struct InterestsPrimaryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(LucakuColor.bg)
+                .foregroundStyle(LucakuColor.onPrimaryFill)
                 .frame(maxWidth: .infinity, minHeight: 54)
-                .background(LucakuColor.textPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(LucakuColor.primaryFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -225,7 +225,7 @@ struct AddTopicBar: View {
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSend: Bool { !trimmed.isEmpty && !isListening }
-    private var barBg: Color { scheme == .dark ? Color(white: 0.949) : LucakuColor.surface }
+    private var barBg: Color { scheme == .dark ? Color(white: 0.949) : LucakuColor.fill }
     private var barFg: Color { scheme == .dark ? Color(white: 0.067) : LucakuColor.textPrimary }
 
     var body: some View {
@@ -244,7 +244,7 @@ struct AddTopicBar: View {
                         if isSubmitting { ProgressView().controlSize(.small) } else { Text("Follow") }
                     }
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(scheme == .dark ? Color.white : LucakuColor.bg)
+                    .foregroundStyle(scheme == .dark ? Color.white : LucakuColor.onPrimaryFill)
                     .padding(.horizontal, 14)
                     .frame(height: 38)
                     .background(scheme == .dark ? Color(white: 0.067) : LucakuColor.textPrimary,
@@ -310,10 +310,10 @@ struct UndoSnackbar: View {
             Button(action: onUndo) {
                 Text("Undo")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(LucakuColor.bg)
+                    .foregroundStyle(LucakuColor.onPrimaryFill)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 34)
-                    .background(Capsule().fill(LucakuColor.textPrimary))
+                    .background(Capsule().fill(LucakuColor.primaryFill))
             }
             .buttonStyle(.plain)
         }
@@ -322,7 +322,7 @@ struct UndoSnackbar: View {
         .padding(.vertical, 8)
         .background(LucakuColor.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LucakuColor.borderSoft, lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .padding(.horizontal, 16)
     }
 }

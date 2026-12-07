@@ -40,10 +40,14 @@ struct ProfileHistoryPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 28)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(store.history.enumerated()), id: \.element.id) { index, episode in
                         if index > 0 { ProfileSeparator() }
                         historyRow(episode)
+                            .onAppear {
+                                guard let token = session.accessToken else { return }
+                                Task { await store.loadMoreHistoryIfNeeded(after: episode, token: token) }
+                            }
                     }
                 }
                 .padding(.top, 8)
@@ -218,10 +222,10 @@ struct ProfileNotificationsPage: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(selected ? LucakuColor.bg : LucakuColor.textPrimary)
+                .foregroundStyle(selected ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
-                .background(Capsule().fill(selected ? LucakuColor.textPrimary : LucakuColor.fill))
+                .background(Capsule().fill(selected ? LucakuColor.primaryFill : LucakuColor.fill))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -437,10 +441,10 @@ struct ProfileNotificationsPage: View {
                 Image(systemName: symbol).font(.system(size: 13, weight: .bold))
                 Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(primary ? LucakuColor.bg : LucakuColor.textPrimary)
+            .foregroundStyle(primary ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .background(Capsule().fill(primary ? LucakuColor.textPrimary : Color.clear))
+            .background(Capsule().fill(primary ? LucakuColor.primaryFill : Color.clear))
             .overlay(Capsule().stroke(primary ? Color.clear : LucakuColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -456,27 +460,35 @@ struct ProfileNotificationSettingsPage: View {
     @ObservedObject var viewModel: SettingsViewModel
     @ObservedObject var store: ProfileStore
 
+    @AppStorage(ProfilePrefs.remindOn) private var remindOn = true
+    @AppStorage(ProfilePrefs.readyOn) private var readyOn = true
+
+    /// Two things to be told about, and one switch for how.
+    ///
+    /// This page used to be three rows, two of them disabled and labelled
+    /// "Coming soon" with the same sentence under each -- which was wrong
+    /// twice over: the notices themselves already work (ProfileNotificationsPage
+    /// reads these very preferences to decide what to list), and a dead
+    /// control is worse than no control. They are live now, the repeated
+    /// boilerplate is gone, and each row says what you get rather than
+    /// naming an internal stage of the pipeline.
     var body: some View {
         ProfilePage(title: "Notifications") {
             VStack(spacing: 12) {
                 ProfileToggleRow(
-                    title: "Remind me before research starts",
-                    detail: "Coming soon. Reminders arrive once push is live for the app.",
-                    isOn: .constant(false)
+                    title: "Your episode is ready",
+                    detail: "When today's episode is finished.",
+                    isOn: $readyOn
                 )
-                .disabled(true)
-                .opacity(0.5)
                 ProfileSeparator()
                 ProfileToggleRow(
-                    title: "When my episode is ready",
-                    detail: "Coming soon. Reminders arrive once push is live for the app.",
-                    isOn: .constant(false)
+                    title: "Last call to add something",
+                    detail: "Shortly before today's episode is made, while you can still change it.",
+                    isOn: $remindOn
                 )
-                .disabled(true)
-                .opacity(0.5)
                 ProfileSeparator()
                 ProfileToggleRow(
-                    title: "Push notifications",
+                    title: "Send these as push",
                     detail: pushDetail,
                     isOn: Binding(
                         get: { store.isPushOn },
@@ -494,8 +506,8 @@ struct ProfileNotificationSettingsPage: View {
     private var pushDetail: String {
         switch store.pushStatus {
         case .denied: return "Off in iOS Settings. Tap to open them."
-        case .notDetermined: return "Allow Lucaku to send these as push notifications."
-        default: return "On. Manage sounds and banners in iOS Settings."
+        case .notDetermined: return "Off. They appear in the app either way."
+        default: return "On."
         }
     }
 }
@@ -523,21 +535,11 @@ struct ProfileAppearancePage: View {
                     ProfileRow(symbol: "bell", title: "Notifications", value: notificationsValue, showsChevron: true)
                 }
                 .buttonStyle(.plain)
-                ProfileSeparator()
-                // Language saves with the Save control on Delivery & voice.
-                NavigationLink(value: ProfileRoute.delivery) {
-                    ProfileRow(symbol: "globe", title: "Language", value: viewModel.language.displayName, showsChevron: true)
-                }
-                .buttonStyle(.plain)
-                ProfileSeparator()
-                NavigationLink(value: ProfileRoute.delivery) {
-                    ProfileRow(
-                        symbol: "clock", title: "Delivery & voice",
-                        subtitle: "Time, time zone, length, narration, language",
-                        showsChevron: true
-                    )
-                }
-                .buttonStyle(.plain)
+                // Delivery & voice used to be linked from here, twice -- once
+                // under its own name and once as "Language", which went to the
+                // same page. Neither is appearance or notifications. Both live
+                // on the "Your episode" card on the Profile screen, which is
+                // where the things they change actually belong.
             }
         }
     }
@@ -550,7 +552,13 @@ struct ProfileAppearancePage: View {
         }
     }
 
-    private var notificationsValue: String { "Push" }
+    private var notificationsValue: String {
+        switch (readyOn, remindOn) {
+        case (true, true): return "Both on"
+        case (false, false): return "Off"
+        default: return "One on"
+        }
+    }
 
     private func appearanceTile(_ option: AppearancePreference) -> some View {
         let selected = appearanceRaw == option.rawValue

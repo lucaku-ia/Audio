@@ -21,6 +21,30 @@ final class APINewsRepository: NewsRepository {
 
     var isLive: Bool { true }
 
+    /// Set from the last list response. The backend serves the other language
+    /// rather than an empty feed when nothing is written in the caller's yet.
+    private(set) var servedOtherLanguage = false
+
+    func stories(token: String?, firstPage: NewsListOut?) async throws -> [NewsStory] {
+        guard let token else { throw APIError.notAuthenticated }
+        // Page 1 came with GET /home (followed scope, else all): only the
+        // remaining pages are fetched. An empty page takes the normal path.
+        guard let firstPage, !firstPage.items.isEmpty else { return try await stories(token: token) }
+        let scope = firstPage.noFollowMatch ? "all" : "followed"
+        var all = firstPage.items
+        var cursor = firstPage.nextCursor
+        var page = 1
+        while let next = cursor, page < maxPages {
+            let result = try await client.news(scope: scope, cursor: next, limit: pageSize, token: token)
+            all += result.items
+            cursor = result.nextCursor
+            page += 1
+        }
+        lastScope = scope
+        servedOtherLanguage = firstPage.languageFallback ?? false
+        return all.map { Self.story(from: $0) }
+    }
+
     func stories(token: String?) async throws -> [NewsStory] {
         guard let token else { throw APIError.notAuthenticated }
         var scope = "followed"
@@ -30,6 +54,7 @@ final class APINewsRepository: NewsRepository {
             items = try await fetchAll(scope: scope, token: token)
         }
         lastScope = scope
+        servedOtherLanguage = items.languageFallback
         return items.items.map { Self.story(from: $0) }
     }
 
@@ -43,18 +68,23 @@ final class APINewsRepository: NewsRepository {
 
     // MARK: - Fetching
 
-    private func fetchAll(scope: String, token: String) async throws -> (items: [NewsItemOut], noFollowMatch: Bool) {
+    private func fetchAll(scope: String, token: String) async throws
+        -> (items: [NewsItemOut], noFollowMatch: Bool, languageFallback: Bool) {
         var all: [NewsItemOut] = []
         var cursor: String?
         var noMatch = false
+        var fallback = false
         for page in 0..<maxPages {
             let result = try await client.news(scope: scope, cursor: cursor, limit: pageSize, token: token)
-            if page == 0 { noMatch = result.noFollowMatch }
+            if page == 0 {
+                noMatch = result.noFollowMatch
+                fallback = result.languageFallback ?? false
+            }
             all += result.items
             guard let next = result.nextCursor else { break }
             cursor = next
         }
-        return (all, noMatch)
+        return (all, noMatch, fallback)
     }
 
     // MARK: - Mapping

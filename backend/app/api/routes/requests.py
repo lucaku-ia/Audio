@@ -62,6 +62,7 @@ from app.models.request import (
     VersionSource, VersionStatus,
 )
 from app.services import ai_platform
+from app.services.news_pipeline import CATEGORIES, infer_category
 from app.services.events import emitir
 
 router = APIRouter(prefix="/requests", tags=["Request Management"])
@@ -117,7 +118,17 @@ def _validar_raw_text(raw_text: str, language: str = "en"):
 
 
 def _structured_dict(result: ai_platform.StructuredRequest) -> dict:
-    return {"topic": result.topic, "scope": result.scope, "geography": result.geography, "depth": result.depth}
+    # `category` is the section the app files this request under. It is the
+    # model's judgement of the subject rather than the app's keyword match on
+    # the words, which is how a ticker symbol ended up under "Other". Falls
+    # back to the pipeline's own keyword inference, then to None -- the app
+    # still has its local guess for requests created before this field.
+    category = result.category if result.category in CATEGORIES else None
+    return {
+        "topic": result.topic, "scope": result.scope, "geography": result.geography,
+        "depth": result.depth,
+        "category": category or infer_category(f"{result.topic} {result.scope}"),
+    }
 
 
 async def _structure_or_reject(

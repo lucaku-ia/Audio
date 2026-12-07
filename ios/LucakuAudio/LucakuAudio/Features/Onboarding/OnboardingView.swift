@@ -107,6 +107,10 @@ struct OnboardingView: View {
                 .padding(.top, LucakuSpacing.sp3)
                 .padding(.bottom, LucakuSpacing.sp4)
             }
+            // A conversation hangs off the bottom of the screen; it does not
+            // start at the top with a void beneath it. That void was most of
+            // what made this screen feel unfinished.
+            .defaultScrollAnchor(.bottom)
             .statusBarFade()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: flow.messages.count) { _, _ in scrollToBottom(proxy) }
@@ -115,7 +119,7 @@ struct OnboardingView: View {
             .onChange(of: flow.vm.addedTopics.count) { _, _ in scrollToBottom(proxy) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            ChatHeader(status: flow.statusLine, step: flow.progressIndex)
+            ChatHeader(status: flow.statusLine)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             inputBar
@@ -207,15 +211,15 @@ struct OnboardingView: View {
                 .padding(.leading, LucakuSpacing.sp4)
                 .padding(.trailing, 4)
                 .frame(minHeight: 46)
-                .background(Capsule().fill(LucakuColor.surface))
+                .background(Capsule().fill(LucakuColor.fill))
                 .overlay(Capsule().strokeBorder(LucakuColor.border, lineWidth: 1))
 
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(LucakuColor.bg)
+                        .foregroundStyle(LucakuColor.onPrimaryFill)
                         .frame(width: 46, height: 46)
-                        .background(Circle().fill(LucakuColor.textPrimary))
+                        .background(Circle().fill(LucakuColor.primaryFill))
                         .opacity(inputIsEmpty ? 0.4 : 1)
                 }
                 .buttonStyle(.plain)
@@ -278,14 +282,14 @@ struct OnboardingView: View {
 /// and the glue between the customer's choices and `OnboardingViewModel`.
 @MainActor
 final class OnboardingChatFlow: ObservableObject {
-    struct Message: Identifiable, Equatable {
-        enum Role { case lucaku, user }
-        let id = UUID()
+    struct Message: Identifiable, Equatable, Codable {
+        enum Role: String, Codable { case lucaku, user }
+        var id = UUID()
         let role: Role
         let text: String
     }
 
-    enum Prompt: Equatable {
+    enum Prompt: String, Equatable, Codable {
         case none
         case start
         case understood
@@ -311,7 +315,13 @@ final class OnboardingChatFlow: ObservableObject {
     var tokenProvider: () -> String? = { nil }
 
     @Published private(set) var messages: [Message] = []
-    @Published private(set) var prompt: Prompt = .none
+    /// Saved on every change, not only when a message is appended.
+    ///
+    /// The flow sets this to `.none` while it works and back afterwards, so a
+    /// transcript saved on the last `say()` always recorded `.none` — the
+    /// conversation came back correctly and the buttons under it did not.
+    /// Only visible by closing the app and reopening it.
+    @Published private(set) var prompt: Prompt = .none { didSet { saveChat() } }
     @Published private(set) var isTyping = false
     @Published private(set) var isRunningStart = false
     @Published private(set) var editingAllTopics = false
@@ -340,11 +350,133 @@ final class OnboardingChatFlow: ObservableObject {
     @Published private(set) var selectedDetails: Set<String> = []
     @Published private(set) var addedInCurrentCategory = 0
 
+    /// Everything needed to put the customer back in the conversation they
+    /// left, rather than at the start of a new one.
+    ///
+    /// Onboarding is the only place in the app you can be *inside* rather
+    /// than *on* a screen, and the server only records which of the four
+    /// steps you reached. The whole guided walk through the categories —
+    /// which one you are on, which chips you have seen, what was already
+    /// said — lives in this object and used to die with the process. Close
+    /// the app halfway through Details and you came back to "What do you
+    /// want to follow?", with the work still on your account but gone from
+    /// the screen.
+    private struct SavedChat: Codable {
+        var messages: [Message]
+        var prompt: Prompt
+        var categoryQueueIDs: [String]
+        var currentCategoryID: String?
+        var categoryNumber: Int
+        var categoryTotal: Int
+        var detailChoices: [String]
+        var detailOffset: Int
+        var detailChipsCollapsed: Bool
+        var addedInCurrentCategory: Int
+        var suggestionChoices: [String]
+        var suggestionOffset: Int
+        var selectedCategoryIds: [String]
+        /// The server step the chat belonged to. If the server has since
+        /// moved on, the transcript is stale and is thrown away rather than
+        /// replayed over a different part of the flow.
+        var step: String
+    }
+
+    private var savedChatKey: String? {
+        let id = vm.customerKey
+        return id.isEmpty ? nil : "lucaku.onboarding.chat.\(id)"
+    }
+
+    /// Writes the conversation after every turn. UserDefaults rather than a
+    /// file: it is small, it is per-device, and losing it costs one replay of
+    /// a conversation rather than any customer data — the topics themselves
+    /// live on the server.
+    private func saveChat() {
+        guard let key = savedChatKey, !messages.isEmpty else { return }
+        let saved = SavedChat(
+            messages: messages, prompt: prompt,
+            categoryQueueIDs: categoryQueue.map(\.id),
+            currentCategoryID: currentCategory?.id,
+            categoryNumber: categoryNumber, categoryTotal: categoryTotal,
+            detailChoices: detailChoices, detailOffset: detailOffset,
+            detailChipsCollapsed: detailChipsCollapsed,
+            addedInCurrentCategory: addedInCurrentCategory,
+            suggestionChoices: suggestionChoices, suggestionOffset: suggestionOffset,
+            selectedCategoryIds: Array(selectedCategoryIds),
+            step: vm.step.rawValue
+        )
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    /// What came back, so `begin()` knows whether it still has a question to
+    /// ask.
+    struct Restored {
+        /// The conversation is on screen again.
+        var history = false
+        /// It was left in the middle of the step the server still reports, so
+        /// the card that was showing is showing again and nothing needs
+        /// saying.
+        var atTheSamePoint = false
+    }
+
+    /// Puts the conversation back.
+    ///
+    /// The messages come back whatever step the server reports. An earlier
+    /// version threw the whole transcript away when the step had moved on,
+    /// which is exactly when a person most wants to see it: finish picking
+    /// topics, reach the delivery question, close the app, and everything
+    /// you had just done was gone. The step only decides whether the
+    /// *pending card* can be restored with it — a card belonging to an
+    /// earlier step would be answering a question the server has moved past.
+    private func restoreChat() -> Restored {
+        guard let key = savedChatKey,
+              let data = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONDecoder().decode(SavedChat.self, from: data),
+              !saved.messages.isEmpty
+        else { return Restored() }
+
+        let byID = Dictionary(uniqueKeysWithValues: OnboardingCategories.all.map { ($0.id, $0) })
+        messages = saved.messages
+        categoryQueue = saved.categoryQueueIDs.compactMap { byID[$0] }
+        currentCategory = saved.currentCategoryID.flatMap { byID[$0] }
+        categoryNumber = saved.categoryNumber
+        categoryTotal = saved.categoryTotal
+        detailChoices = saved.detailChoices
+        detailOffset = saved.detailOffset
+        detailChipsCollapsed = saved.detailChipsCollapsed
+        addedInCurrentCategory = saved.addedInCurrentCategory
+        suggestionChoices = saved.suggestionChoices
+        suggestionOffset = saved.suggestionOffset
+        selectedCategoryIds = Set(saved.selectedCategoryIds)
+        // A prompt that needs a category it no longer has would render an
+        // empty card, so fall back to the topics question in that case.
+        guard saved.step == vm.step.rawValue else {
+            // History only: the caller asks the current step's question
+            // underneath it, so the conversation reads as one continuous
+            // thread rather than restarting.
+            return Restored(history: true, atTheSamePoint: false)
+        }
+        prompt = (saved.prompt == .detail && currentCategory == nil) ? .start : saved.prompt
+        return Restored(history: true, atTheSamePoint: true)
+    }
+
+    func forgetSavedChat() {
+        guard let key = savedChatKey else { return }
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
     private var started = false
     private var confirmedTopicIDs: Set<String> = []
     private var returnToSummary = false
     private var suggestionOffset = 0
     private var detailOffset = 0
+    /// Set once the customer types their own topic in a category, so the
+    /// twelve-chip grid stops re-presenting itself under every reply. Someone
+    /// who is typing has said what they want; shoving the suggestions back in
+    /// front of them after each word is the single messiest moment in the
+    /// flow. The ideas stay one tap away.
+    @Published private(set) var detailChipsCollapsed = false
     private var addedThisRound: [String] = []
     private var announcedDone = false
     private var bag = Set<AnyCancellable>()
@@ -374,10 +506,15 @@ final class OnboardingChatFlow: ObservableObject {
         }
     }
 
+    /// A line above the composer, only where it says something the
+    /// placeholder and the buttons do not.
+    ///
+    /// It used to repeat them. On the first screen it read "Type it, or tap
+    /// the mic and say it" above a field whose placeholder was already an
+    /// example, under a bubble that had just said the same sentence — three
+    /// times, one screen.
     var inputHint: String? {
         switch prompt {
-        case .start: return "Type it, or tap the mic and say it"
-        case .suggestions, .detail: return "Type or say “I'm done” anytime"
         case .time: return "Or type a time, like 6:45 am"
         default: return nil
         }
@@ -435,6 +572,7 @@ final class OnboardingChatFlow: ObservableObject {
         case .news: return "Straight news"
         case .story: return "Story"
         case .casual: return "Conversational"
+        case .dialogue: return "Two hosts"
         }
     }
 
@@ -460,10 +598,12 @@ final class OnboardingChatFlow: ObservableObject {
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         isTyping = false
         messages.append(Message(role: .lucaku, text: text))
+        saveChat()
     }
 
     private func userSays(_ text: String) {
         messages.append(Message(role: .user, text: text))
+        saveChat()
     }
 
     /// Surfaces a pending view-model error as a Lucaku bubble (the backend
@@ -494,6 +634,21 @@ final class OnboardingChatFlow: ObservableObject {
         await vm.load(token: token)
         guard vm.loadState == .loaded else { started = false; return }
 
+        // Back into the conversation they left, before any of the scripted
+        // openings below run. Someone who is in onboarding at all is
+        // mid-flow: a finished customer lands on Home. So the right thing to
+        // show them is the chat as they left it, not a summary of it and not
+        // the beginning of a new one.
+        let restored = restoreChat()
+        if restored.atTheSamePoint {
+            // The card that was on screen is rendered from the state just
+            // restored; nothing needs to be said again.
+            return
+        }
+        // With history on screen, "Welcome back" is wrong — they never left
+        // as far as the conversation is concerned.
+        let resuming = restored.history
+
         switch vm.step {
         case .consent:
             // No consent message and no "I understand" gate. Consent is
@@ -510,13 +665,27 @@ final class OnboardingChatFlow: ObservableObject {
             await greet()
             await recordConsentSilently()
         case .interests, .requests:
-            await greet()
-            await askTopics()
+            // Someone coming back mid-onboarding already follows things. The
+            // cold open used to run anyway: "Let's set up your daily news
+            // together" and "What do you want to follow?", under a button
+            // offering to finish. The button was right -- the account really
+            // did have topics -- and the conversation above it was pretending
+            // otherwise, which is what made the screen look broken.
+            if resuming {
+                await askTopics()
+            } else if vm.activeRequestCount > 0 {
+                await resumeTopics()
+            } else {
+                await greet()
+                await askTopics()
+            }
         case .delivery:
-            await say("Welcome back. When do you want it ready each day?")
+            await say(resuming ? "Now, when do you want it ready each day?"
+                               : "Welcome back. When do you want it ready each day?")
             prompt = .time
         case .sound:
-            await say("Welcome back. And how should it sound and read?")
+            await say(resuming ? "And how should it sound and read?"
+                               : "Welcome back. And how should it sound and read?")
             prompt = .style
         case .confirm, .notifications, .tour, .done:
             prompt = .starting
@@ -529,8 +698,22 @@ final class OnboardingChatFlow: ObservableObject {
         await say("\(hello) I'm Lucaku. Let's set up your daily news together. It takes about a minute.")
     }
 
+    /// The opening for someone who already follows something.
+    private func resumeTopics() async {
+        let first = vm.nombre.split(separator: " ").first.map(String.init) ?? ""
+        let hello = first.isEmpty ? "Welcome back!" : "Welcome back, \(first)!"
+        let count = vm.activeRequestCount
+        let topics = count == 1 ? "1 topic" : "\(count) topics"
+        await say("\(hello) You already follow \(topics).")
+        await say("Add anything else you want to hear about, or tap I'm done with topics.")
+        prompt = .start
+    }
+
     private func askTopics() async {
-        await say("What do you want to follow? Type it, or tap the mic and say it. Be as specific as you like: a team, a company, a city or a person.")
+        await say("What do you want to follow? Type it, or tap the mic and say it. "
+                  + "A team, a company, a city, a person, a market, a league \u{2014} "
+                  + "anything you would want someone to keep an eye on for you.")
+        await say("Not sure? Tap Guide me and I'll walk you through it.", delay: 0.5)
         prompt = .start
     }
 
@@ -578,9 +761,99 @@ final class OnboardingChatFlow: ObservableObject {
 
     private func hint(_ text: String) async {
         let saved = prompt
+        if await addTopicAside(text, returningTo: saved) { return }
         prompt = .none
         userSays(text)
         await say("Tap one of the options above to continue.", delay: 0.4)
+        prompt = saved
+    }
+
+    /// Adds a topic from anywhere in the flow, then puts the customer back
+    /// where they were.
+    ///
+    /// Onboarding asks one thing at a time, and until now the composer only
+    /// understood whatever that one thing was. Typing "I also want to add F1"
+    /// at the delivery step was answered with "I didn't catch the time" — the
+    /// app has a text box and a conversation's manners, and it was refusing
+    /// a perfectly clear sentence because it had arrived on the wrong screen.
+    /// Remembering a topic three questions later is normal; being told off
+    /// for it is not.
+    ///
+    /// The raw sentence goes to the model with no label of our own, so
+    /// `structure_request` pulls the topic out of it — "I also want to add
+    /// F1" is stored and shown as F1.
+    ///
+    /// Returns false only when this did not look like a topic at all, so the
+    /// caller can fall back to its own answer. A topic the backend refused
+    /// still counts as handled: the refusal has already been shown, and
+    /// falling through would post the customer's sentence a second time and
+    /// follow it with "I didn't catch the time" — two errors for one
+    /// message, which is how the first version of this read.
+    @discardableResult
+    private func addTopicAside(_ text: String, returningTo saved: Prompt) async -> Bool {
+        guard let token = tokenProvider(), looksLikeATopic(text) else { return false }
+        prompt = .none
+        userSays(text)
+        guard await vm.addRequest(text: text, token: token) else {
+            await flushError()
+            await reask(saved)
+            return true
+        }
+        let label = vm.addedTopics.last?.label ?? text
+        await say("Added \(label).", delay: 0.4)
+        await reask(saved)
+        return true
+    }
+
+    /// Anything with letters in it that is not an attempt at the answer the
+    /// step is waiting for. "6 45" at the time step is a time typed badly,
+    /// not a topic, and is left to the step to complain about.
+    ///
+    /// The first version of this asked whether the text contained a digit,
+    /// which classified "I also want to add F1" as a mistyped time — the
+    /// exact sentence it was written to rescue. A time has *standalone*
+    /// numbers; "F1" has one welded to a letter. So the test is a numeric
+    /// word, in a short phrase.
+    ///
+    /// It still mistakes "Formula 1" at the time step for a time, which
+    /// costs one "I didn't catch the time" and a retype. Worth it to keep
+    /// "6 45" from being filed as a topic.
+    private func looksLikeATopic(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 5, trimmed.rangeOfCharacter(from: .letters) != nil else { return false }
+        guard prompt == .time || prompt == .length else { return true }
+
+        let words = trimmed.split { $0 == " " || $0 == "," }
+        let numericWord = words.contains { word in
+            let core = word.filter { !":.".contains($0) }
+            return !core.isEmpty && core.allSatisfy(\.isNumber)
+        }
+        // Spelled-out times are here too. parseTime cannot read "seven
+        // thirty" either, but a wrong time hint is recoverable and a standing
+        // request called "seven thirty" is junk on the customer's account.
+        let clock: Set<String> = [
+            "am", "pm", "a.m.", "p.m.", "morning", "evening", "night", "noon", "midnight",
+            "o'clock", "oclock", "thirty", "fifteen", "forty-five", "quarter", "half",
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve",
+        ]
+        let lowerWords = words.map { $0.lowercased() }
+        let clockWord = lowerWords.contains { clock.contains($0) }
+        let short = words.count <= 4
+        return !(short && (numericWord || clockWord))
+    }
+
+    /// Re-asks whatever question was on screen, so the customer is not left
+    /// looking at an answer to a different one.
+    private func reask(_ saved: Prompt) async {
+        switch saved {
+        case .time: await say("And when do you want it ready each day?", delay: 0.5)
+        case .length: await say("And how long should it be?", delay: 0.5)
+        case .style: await say("And how should it read?", delay: 0.5)
+        case .voice: await say("And which voice?", delay: 0.5)
+        case .categories: await say("Pick the categories you want, or keep typing.", delay: 0.5)
+        default: break
+        }
         prompt = saved
     }
 
@@ -601,8 +874,34 @@ final class OnboardingChatFlow: ObservableObject {
             .filter { !$0.isEmpty }
     }
 
-    private func request(forTopic topic: String) -> String {
-        topic.count >= 5 ? topic : "Latest news on \(topic)"
+    /// Turns a tapped chip or a typed word into a request the AI Platform
+    /// can structure.
+    ///
+    /// This used to send anything five characters or longer through
+    /// untouched, and only wrap the short ones. Five was never about
+    /// language — it is the backend's minimum length — so "Savings",
+    /// "Bogota", "Taxes" and "Oceans" all went to the model as bare nouns
+    /// with no indication that news was wanted, and came back rejected as
+    /// too vague to research. The guided path was generating its own
+    /// rejections.
+    ///
+    /// Every topic is phrased as a request now, and the category comes along
+    /// when there is one: "Bogota" inside Local news asks for local news
+    /// about Bogota, which is what the person tapping it meant.
+    private func request(forTopic topic: String, in category: String? = nil) -> String {
+        guard let category, !category.isEmpty else { return "Latest news about \(topic)" }
+        // Two traps in the obvious version. A category whose own name ends in
+        // "news" produces "latest local news news about Seattle", and
+        // lowercasing the whole label turns "Technology & AI" into "ai".
+        // Strip the redundant word, then lower only the first character.
+        let trimmed = category
+            .split(separator: " ")
+            .filter { $0.lowercased() != "news" }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return "Latest news about \(topic)" }
+        let subject = trimmed.prefix(1).lowercased() + trimmed.dropFirst()
+        return "Latest \(subject) news about \(topic)"
     }
 
     func addTopics(from text: String) async {
@@ -630,8 +929,16 @@ final class OnboardingChatFlow: ObservableObject {
         var added: [String] = []
         var failedWithMessage = false
         for topic in specific {
-            if await vm.addRequest(text: request(forTopic: topic), label: topic, category: category, token: token) {
-                added.append(topic)
+            // No label of our own: the model's extracted topic is used
+            // instead. Typing "I want to know about millonarios fc" was
+            // stored and listed under that whole sentence, in lower case;
+            // what the customer means is Millonarios FC, and
+            // structure_request already worked that out.
+            if await vm.addRequest(text: request(forTopic: topic, in: category), category: category, token: token) {
+                // Confirm it back in the model's words too, so "Added
+                // Millonarios FC" does not read "Added I want to know about
+                // millonarios fc".
+                added.append(vm.addedTopics.last?.label ?? topic)
             } else if await flushError() {
                 failedWithMessage = true
                 break
@@ -639,6 +946,7 @@ final class OnboardingChatFlow: ObservableObject {
         }
 
         if added.isEmpty {
+            if inDetail { detailChipsCollapsed = true }
             if !failedWithMessage {
                 await say("I didn't catch a topic there. Try a team, a company, a city or a person.", delay: 0.4)
             }
@@ -646,6 +954,7 @@ final class OnboardingChatFlow: ObservableObject {
             return
         }
         if inDetail {
+            detailChipsCollapsed = true
             addedInCurrentCategory += added.count
             await say("Added \(joined(added)) to \(currentCategory?.label ?? "your topics"). Anything else, or tap Next?")
             prompt = .detail
@@ -699,7 +1008,7 @@ final class OnboardingChatFlow: ObservableObject {
         var pool: [String] = []
         // Most recently added topics first, so the last topic's category leads.
         for topic in vm.addedTopics.reversed() {
-            pool.append(contentsOf: OnboardingCategories.suggestions(for: topic.category))
+            pool.append(contentsOf: OnboardingCategories.suggestions(for: topic.category ?? ""))
         }
         pool.append(contentsOf: Self.defaultSuggestions)
         let have = Set(vm.addedTopics.map { $0.label.lowercased() })
@@ -827,6 +1136,7 @@ final class OnboardingChatFlow: ObservableObject {
         addedInCurrentCategory = 0
         selectedDetails = []
         detailOffset = 0
+        detailChipsCollapsed = false
         guard !categoryQueue.isEmpty else {
             currentCategory = nil
             await done(userText: nil)
@@ -838,6 +1148,11 @@ final class OnboardingChatFlow: ObservableObject {
         detailChoices = category.page(offset: 0)
         await say("For \(category.label), for example: \(category.example). Tap what you want, or type your own.")
         prompt = .detail
+    }
+
+    /// Brings the suggestions back after they were collapsed.
+    func showDetailIdeas() {
+        detailChipsCollapsed = false
     }
 
     func toggleDetail(_ label: String) {
@@ -874,7 +1189,7 @@ final class OnboardingChatFlow: ObservableObject {
     private func addSelectedDetails(token: String, category: OnboardingCategories.Spec) async {
         let labels = detailChoices.filter { selectedDetails.contains($0) }
         for label in labels {
-            if await vm.addRequest(text: request(forTopic: label), label: label, category: category.label, token: token) {
+            if await vm.addRequest(text: request(forTopic: label, in: category.label), label: label, category: category.label, token: token) {
                 addedInCurrentCategory += 1
             } else if await flushError() {
                 break
@@ -955,6 +1270,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func timeTyped(_ text: String) async {
+        if Self.parseTime(text) == nil, await addTopicAside(text, returningTo: .time) { return }
         prompt = .none
         userSays(text)
         guard let (hour, minute) = Self.parseTime(text) else {
@@ -987,6 +1303,9 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func lengthTyped(_ text: String) async {
+        let digits0 = text.filter(\.isNumber)
+        if Int(digits0).map({ !(1...60).contains($0) }) ?? true,
+           await addTopicAside(text, returningTo: .length) { return }
         prompt = .none
         userSays(text)
         let digits = text.filter(\.isNumber)
@@ -1100,7 +1419,8 @@ final class OnboardingChatFlow: ObservableObject {
                 await say("Done. I'm researching your first episode now, and your news is already waiting on Home.")
             }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            await vm.finish(token: token)
+            forgetSavedChat()   // the conversation is over; nothing to come back to
+        await vm.finish(token: token)
             _ = await flushError()
         }
     }
@@ -1154,11 +1474,11 @@ struct OnboardingPlace {
         regionCode: "CO", country: "Colombia",
         cities: ["Bogotá", "Medellín", "Cali", "Barranquilla", "Cartagena", "Santander",
                  "Bucaramanga", "Pereira", "Cúcuta", "Manizales", "Santa Marta", "Villavicencio"],
-        politics: ["Congress", "Elections", "The presidency", "Peace process", "Supreme Court", "Corruption cases",
-                   "The Senate", "Regional elections", "Tax reform", "Health reform", "Public security", "Foreign policy"],
-        markets: ["The peso and the dollar", "Ecopetrol", "Banco de la República rates", "Coffee prices", "Inflation", "CDTs",
-                  "The stock exchange", "Bancolombia", "Oil and gas", "Jobs and unemployment", "Housing prices", "Avianca"],
-        sports: ["Millonarios FC", "Atlético Nacional", "The national team", "Copa Libertadores", "Egan Bernal", "World Cup",
+        politics: ["Congress", "Elections", "Presidency", "Peace process", "Supreme Court", "Corruption cases",
+                   "Senate", "Regional elections", "Tax reform", "Health reform", "Public security", "Foreign policy"],
+        markets: ["Peso vs dollar", "Ecopetrol", "Banco de la República rates", "Coffee prices", "Inflation", "CDTs",
+                  "Stock exchange", "Bancolombia", "Oil and gas", "Jobs and unemployment", "Housing prices", "Avianca"],
+        sports: ["Millonarios FC", "Atlético Nacional", "National team", "Copa Libertadores", "Egan Bernal", "World Cup",
                  "Junior de Barranquilla", "América de Cali", "Deportivo Cali", "Liga BetPlay", "Colombian cycling", "Tour de France"]
     )
 
@@ -1166,11 +1486,11 @@ struct OnboardingPlace {
         regionCode: "MX", country: "Mexico",
         cities: ["Mexico City", "Guadalajara", "Monterrey", "Puebla", "Tijuana", "Mérida",
                  "Querétaro", "León", "Cancún", "Toluca", "San Luis Potosí", "Chihuahua"],
-        politics: ["Congress", "Elections", "The presidency", "Supreme Court", "Security policy", "State governors",
-                   "The Senate", "Local elections", "Judicial reform", "Energy policy", "Public spending", "Foreign policy"],
-        markets: ["The peso and the dollar", "Banxico rates", "Pemex", "The BMV", "Inflation", "Remittances",
+        politics: ["Congress", "Elections", "Presidency", "Supreme Court", "Security policy", "State governors",
+                   "Senate", "Local elections", "Judicial reform", "Energy policy", "Public spending", "Foreign policy"],
+        markets: ["Peso vs dollar", "Banxico rates", "Pemex", "BMV", "Inflation", "Remittances",
                   "Nearshoring", "América Móvil", "Jobs and wages", "Housing prices", "Oil prices", "Trade with the US"],
-        sports: ["Club América", "Chivas", "The national team", "Liga MX", "Canelo Álvarez", "World Cup",
+        sports: ["Club América", "Chivas", "National team", "Liga MX", "Canelo Álvarez", "World Cup",
                  "Cruz Azul", "Pumas", "Tigres", "Rayados de Monterrey", "Liga MX playoffs", "Formula 1"]
     )
 
@@ -1178,35 +1498,35 @@ struct OnboardingPlace {
         regionCode: "ES", country: "Spain",
         cities: ["Madrid", "Barcelona", "Valencia", "Seville", "Bilbao", "Málaga",
                  "Zaragoza", "Murcia", "Palma", "Las Palmas", "Alicante", "Valladolid"],
-        politics: ["Congreso", "Elections", "The government", "Catalonia", "Regional elections", "The courts",
-                   "The Senado", "Local elections", "The Basque Country", "Immigration policy", "Public spending", "Foreign policy"],
-        markets: ["The euro", "ECB rates", "The IBEX 35", "Inflation", "Santander", "Housing prices",
+        politics: ["Congreso", "Elections", "Government", "Catalonia", "Regional elections", "Courts",
+                   "Senado", "Local elections", "Basque Country", "Immigration policy", "Public spending", "Foreign policy"],
+        markets: ["Euro", "ECB rates", "IBEX 35", "Inflation", "Santander", "Housing prices",
                   "Jobs and unemployment", "Tourism", "Telefónica", "Iberdrola", "Energy prices", "Pensions"],
-        sports: ["Real Madrid", "FC Barcelona", "LaLiga", "The national team", "Champions League", "Carlos Alcaraz",
+        sports: ["Real Madrid", "FC Barcelona", "LaLiga", "National team", "Champions League", "Carlos Alcaraz",
                  "Atlético de Madrid", "Sevilla FC", "Athletic Club", "La Vuelta", "MotoGP", "Formula 1"]
     )
 
     static let unitedStates = OnboardingPlace(
-        regionCode: "US", country: "the United States",
+        regionCode: "US", country: "United States",
         cities: ["New York", "Los Angeles", "Chicago", "Houston", "Miami", "San Francisco",
                  "Washington DC", "Boston", "Seattle", "Atlanta", "Dallas", "Philadelphia"],
-        politics: ["Congress", "Elections", "The White House", "The Supreme Court", "State politics", "Immigration policy",
-                   "The Senate", "The House", "State governors", "Local elections", "Federal courts", "Foreign policy"],
-        markets: ["The Fed", "The S&P 500", "Inflation", "Interest rates", "Nvidia", "Oil prices",
-                  "The jobs report", "The housing market", "Tesla", "Apple", "Crypto", "The dollar"],
+        politics: ["Congress", "Elections", "White House", "Supreme Court", "State politics", "Immigration policy",
+                   "Senate", "House", "State governors", "Local elections", "Federal courts", "Foreign policy"],
+        markets: ["Fed", "S&P 500", "Inflation", "Interest rates", "Nvidia", "Oil prices",
+                  "Jobs report", "Housing market", "Tesla", "Apple", "Crypto", "Dollar"],
         sports: ["NFL", "NBA", "MLB", "College football", "Formula 1", "World Cup",
-                 "NHL", "March Madness", "The Olympics", "Tennis majors", "Golf majors", "MLS"]
+                 "NHL", "March Madness", "Olympics", "Tennis majors", "Golf majors", "MLS"]
     )
 
     static let argentina = OnboardingPlace(
         regionCode: "AR", country: "Argentina",
         cities: ["Buenos Aires", "Córdoba", "Rosario", "Mendoza", "La Plata", "Mar del Plata",
                  "Salta", "Tucumán", "Santa Fe", "Neuquén", "Bariloche", "Corrientes"],
-        politics: ["Congress", "Elections", "The presidency", "The provinces", "Economic reform", "The courts",
-                   "The Senate", "Provincial elections", "Labour reform", "Public spending", "Security policy", "Foreign policy"],
-        markets: ["The peso and the dollar", "Inflation", "BCRA rates", "The Merval", "YPF", "Country risk",
+        politics: ["Congress", "Elections", "Presidency", "Provinces", "Economic reform", "Courts",
+                   "Senate", "Provincial elections", "Labour reform", "Public spending", "Security policy", "Foreign policy"],
+        markets: ["Peso vs dollar", "Inflation", "BCRA rates", "Merval", "YPF", "Country risk",
                   "Vaca Muerta", "Agricultural exports", "Jobs and wages", "Housing prices", "Bonds", "Energy prices"],
-        sports: ["Boca Juniors", "River Plate", "The national team", "Lionel Messi", "Copa Libertadores", "World Cup",
+        sports: ["Boca Juniors", "River Plate", "National team", "Lionel Messi", "Copa Libertadores", "World Cup",
                  "Independiente", "Racing Club", "San Lorenzo", "Liga Profesional", "Los Pumas", "Formula 1"]
     )
 
@@ -1219,27 +1539,66 @@ struct OnboardingPlace {
             regionCode: "",
             country: country,
             cities: ["\(country) news", "Your city", "Local politics", "Transport", "Public safety", "Housing",
-                     "Schools", "Hospitals", "Local business", "Roadworks", "The weather", "Crime"],
-            politics: ["\(country) elections", "\(country) parliament", "The government", "The courts",
+                     "Schools", "Hospitals", "Local business", "Roadworks", "Weather", "Crime"],
+            politics: ["\(country) elections", "\(country) parliament", "Government", "Courts",
                        "Public spending", "Foreign policy",
-                       "Local elections", "The opposition", "Tax policy", "Health policy",
+                       "Local elections", "Opposition", "Tax policy", "Health policy",
                        "Immigration policy", "Corruption cases"],
-            markets: ["\(country) inflation", "\(country) interest rates", "The stock market",
-                      "The currency", "Jobs", "Housing prices",
+            markets: ["\(country) inflation", "\(country) interest rates", "Stock market",
+                      "Currency", "Jobs", "Housing prices",
                       "Energy prices", "Food prices", "Exports", "Banks", "Startups", "Wages"],
-            sports: ["\(country) national team", "The national league", "World Cup", "Champions League",
+            sports: ["\(country) national team", "National league", "World Cup", "Champions League",
                      "Formula 1", "Olympics",
                      "Tennis", "Athletics", "Basketball", "Cycling", "Rugby", "Golf"]
         )
     }
 
-    /// The device's region, falling back to Colombia — the first market, and a
-    /// better default than a generic table for an app that ships in Spanish.
+    /// Where this person actually is, as best the phone can tell.
+    ///
+    /// This used to read `Locale.current.region` alone, and it was wrong for
+    /// the founder on his own phone: it offered New York, Los Angeles and
+    /// Chicago to someone sitting in Bogotá. The Region setting is a *store
+    /// and formatting* preference, not a location — people set it to the
+    /// United States once, for an App Store or a payment method, and never
+    /// look at it again. Trusting it means confidently showing a Colombian
+    /// customer the wrong country on the very first screen that asks them
+    /// what they care about.
+    ///
+    /// The time zone is the better signal. It is set from the actual network
+    /// and position, almost nobody overrides it, and it moves when you do.
+    /// Region stays as the fallback, and Colombia as the last resort — the
+    /// first market, and a better guess than a generic table for an app that
+    /// ships in Spanish.
     static var current: OnboardingPlace {
-        guard let code = Locale.current.region?.identifier else { return colombia }
-        if let match = known.first(where: { $0.regionCode == code }) { return match }
-        let name = Locale.current.localizedString(forRegionCode: code) ?? code
-        return generic(country: name)
+        if let code = inferredRegionCode {
+            if let match = known.first(where: { $0.regionCode == code }) { return match }
+            let name = Locale.current.localizedString(forRegionCode: code) ?? code
+            return generic(country: name)
+        }
+        return colombia
+    }
+
+    /// Time zone first, Region second.
+    static var inferredRegionCode: String? {
+        if let fromZone = regionCode(forTimeZone: TimeZone.current.identifier) { return fromZone }
+        return Locale.current.region?.identifier
+    }
+
+    /// Maps an IANA time-zone identifier onto one of the markets we have a
+    /// real list for. Deliberately only covers those: anywhere else falls
+    /// through to the Region setting, which is still better than nothing for
+    /// a country we have no table for anyway.
+    static func regionCode(forTimeZone identifier: String) -> String? {
+        let zones: [String: String] = [
+            "America/Bogota": "CO",
+            "America/Mexico_City": "MX", "America/Monterrey": "MX",
+            "America/Cancun": "MX", "America/Tijuana": "MX",
+            "Europe/Madrid": "ES", "Atlantic/Canary": "ES",
+            "America/Argentina/Buenos_Aires": "AR", "America/Buenos_Aires": "AR",
+        ]
+        if let exact = zones[identifier] { return exact }
+        if identifier.hasPrefix("America/Argentina/") { return "AR" }
+        return nil
     }
 }
 
@@ -1291,7 +1650,7 @@ enum OnboardingCategories {
                  example: "Congress, or the elections",
                  topics: place.politics),
             Spec(id: "world", label: "World", symbol: "globe",
-                 example: "the United States, or Ukraine",
+                 example: "United States, or Ukraine",
                  // The country you are in is not "world news" to you, so it is
                  // deliberately absent from this list.
                  topics: worldTopics(excluding: place)),
@@ -1335,9 +1694,9 @@ enum OnboardingCategories {
     /// Countries and regions, with the listener's own left out — it belongs in
     /// Local news, not World.
     private static func worldTopics(excluding place: OnboardingPlace) -> [String] {
-        let pool = ["The United States", "Europe", "China", "Latin America", "Ukraine",
-                    "The Middle East", "Venezuela", "Mexico", "Brazil", "India",
-                    "Russia", "Africa", "The United Kingdom", "Japan", "Canada", "The European Union"]
+        let pool = ["United States", "Europe", "China", "Latin America", "Ukraine",
+                    "Middle East", "Venezuela", "Mexico", "Brazil", "India",
+                    "Russia", "Africa", "United Kingdom", "Japan", "Canada", "European Union"]
         return Array(pool.filter { !$0.localizedCaseInsensitiveContains(place.country) }.prefix(12))
     }
 
@@ -1361,19 +1720,49 @@ enum OnboardingCategories {
     /// Local news is matched off the listener's own place rather than a fixed
     /// keyword list, so "Medellín" lands in Local news for a Colombian and
     /// "Guadalajara" does for someone in Mexico.
-    static func guess(for text: String) -> String {
-        let lower = text.lowercased()
-        let words = Set(lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+    /// Which category a topic belongs under, or nil when we genuinely cannot
+    /// tell.
+    ///
+    /// Two things were wrong. The match was accent-sensitive, so somebody in
+    /// Bogotá typing "bogota" did not match the city list's "Bogotá" and
+    /// their own capital was not filed under Local news. And when nothing
+    /// matched it returned the string "Your topics", which was then printed
+    /// under the topic as if it were a category — a label that tells the
+    /// reader nothing and is not true of anything.
+    ///
+    /// `geography` is the place the model itself pulled out of the request,
+    /// which beats any keyword list: a request about a city the app has
+    /// never heard of still lands as local or world news.
+    static func guess(for text: String, geography: String? = nil) -> String? {
         let place = OnboardingPlace.current
-        for local in [place.country] + place.cities where lower.contains(local.lowercased()) {
+        let fold: (String) -> String = {
+            $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        }
+        let homeNames = ([place.country] + place.cities).map(fold)
+
+        let lower = fold(text)
+        let words = Set(lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+        let foldedGeo = geography.map(fold)
+
+        // Home first: a request about somewhere the customer lives is local
+        // news whatever else it is about.
+        if let foldedGeo, homeNames.contains(where: { foldedGeo.contains($0) || $0.contains(foldedGeo) }) {
             return "Local news"
         }
+        if homeNames.contains(where: { lower.contains($0) }) { return "Local news" }
+
+        // Subject before place. Geography used to win outright, which filed
+        // Arsenal under World because the model had correctly said England.
         for entry in keywords {
             for word in entry.words {
-                if word.contains(" ") ? lower.contains(word) : words.contains(word) { return entry.category }
+                let w = fold(word)
+                if w.contains(" ") ? lower.contains(w) : words.contains(w) { return entry.category }
             }
         }
-        return "Your topics"
+
+        // Somewhere else in the world, and nothing more specific known.
+        if foldedGeo?.isEmpty == false { return "World" }
+        return nil
     }
 
     static func suggestions(for category: String) -> [String] {
@@ -1436,21 +1825,18 @@ private struct Avatar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text("l").foregroundStyle(LucakuColor.bg)
+            Text("l").foregroundStyle(LucakuColor.onPrimaryFill)
             Text(".").foregroundStyle(LucakuColor.accent)
         }
         .font(.system(size: size * 0.55, weight: .heavy))
         .frame(width: size, height: size)
-        .background(Circle().fill(LucakuColor.textPrimary))
+        .background(Circle().fill(LucakuColor.primaryFill))
         .accessibilityHidden(true)
     }
 }
 
 private struct ChatHeader: View {
     let status: String
-    let step: Int
-
-    private let labels = ["Topics", "Details", "Delivery", "Style"]
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1468,23 +1854,13 @@ private struct ChatHeader: View {
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 4) {
-                ForEach(0..<4, id: \.self) { index in
-                    VStack(spacing: 4) {
-                        Capsule()
-                            .fill(index <= step ? LucakuColor.textPrimary : LucakuColor.borderSoft)
-                            .frame(height: 3)
-                        Text(labels[index])
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(index == step ? LucakuColor.textPrimary : LucakuColor.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .animation(LucakuMotion.house, value: step)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step + 1) of 4, \(labels[step])")
+            // The four-step progress bar that used to sit here — Topics,
+            // Details, Delivery, Style — was the most out-of-place thing on
+            // the screen. It is a web form wizard, and it told the person
+            // they were filling out a form while everything below it tried
+            // to be a conversation. No messaging app has one. `step` is kept
+            // on the type because the flow still reports progress; nothing
+            // draws it.
         }
         .padding(.horizontal, LucakuSpacing.sp4)
         .padding(.top, LucakuSpacing.sp2)
@@ -1514,17 +1890,15 @@ private struct MessageRow: View {
                     .foregroundStyle(LucakuColor.textPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
+                    // Filled, no outline. A hairline border around a white
+                    // bubble on a near-white ground is what made these read as
+                    // web elements rather than messages: no messaging app on
+                    // the phone draws one.
                     .background(
                         UnevenRoundedRectangle(
                             topLeadingRadius: 18, bottomLeadingRadius: 6,
                             bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous
-                        ).fill(LucakuColor.surface)
-                    )
-                    .overlay(
-                        UnevenRoundedRectangle(
-                            topLeadingRadius: 18, bottomLeadingRadius: 6,
-                            bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous
-                        ).strokeBorder(LucakuColor.borderSoft, lineWidth: 1)
+                        ).fill(LucakuColor.fill)
                     )
                 Spacer(minLength: 40)
             }
@@ -1533,14 +1907,14 @@ private struct MessageRow: View {
                 Spacer(minLength: 60)
                 Text(message.text)
                     .font(.system(size: 16))
-                    .foregroundStyle(LucakuColor.bg)
+                    .foregroundStyle(LucakuColor.onPrimaryFill)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(
                         UnevenRoundedRectangle(
                             topLeadingRadius: 18, bottomLeadingRadius: 18,
                             bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous
-                        ).fill(LucakuColor.textPrimary)
+                        ).fill(LucakuColor.primaryFill)
                     )
             }
         }
@@ -1564,8 +1938,10 @@ private struct TypingRow: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 40)
-            .background(Capsule().fill(LucakuColor.surface))
-            .overlay(Capsule().strokeBorder(LucakuColor.borderSoft, lineWidth: 1))
+            // Same fill as a message bubble: this is a bubble being written,
+            // and a white capsule with a border beside filled grey ones reads
+            // as a different kind of object.
+            .background(Capsule().fill(LucakuColor.fill))
             Spacer(minLength: 0)
         }
         .onReceive(timer) { _ in phase = (phase + 1) % 3 }
@@ -1607,11 +1983,11 @@ private struct PrimaryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(LucakuColor.bg)
+                .foregroundStyle(LucakuColor.onPrimaryFill)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LucakuColor.textPrimary)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LucakuColor.primaryFill)
                 )
                 .opacity(isEnabled ? 1 : 0.4)
         }
@@ -1728,10 +2104,10 @@ private struct Chip: View {
                 }
                 Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(isSelected ? LucakuColor.bg : LucakuColor.textPrimary)
+            .foregroundStyle(isSelected ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: 38)
-            .background(Capsule().fill(isSelected ? LucakuColor.textPrimary : LucakuColor.fill))
+            .background(Capsule().fill(isSelected ? LucakuColor.primaryFill : LucakuColor.fill))
         }
         .buttonStyle(.plain)
     }
@@ -1762,6 +2138,8 @@ private struct QuickReply: View {
 private struct OptionRow: View {
     let title: String
     var subtitle: String?
+    /// A line of the thing itself, shown as the customer would hear it.
+    var sample: String?
     var symbol: String?
     let action: () -> Void
 
@@ -1780,6 +2158,15 @@ private struct OptionRow: View {
                             .foregroundStyle(LucakuColor.textSecondary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
+                    }
+                    if let sample {
+                        Text(sample)
+                            .font(.system(size: 13, design: .serif))
+                            .italic()
+                            .foregroundStyle(LucakuColor.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 5)
                     }
                 }
                 Spacer(minLength: 0)
@@ -1830,16 +2217,21 @@ private struct UnderstoodCard: View {
                 }
                 ForEach(flow.topicsToConfirm) { topic in
                     HStack(spacing: LucakuSpacing.sp3) {
-                        IconTile(symbol: OnboardingCategories.symbol(for: topic.category), size: 36)
+                        IconTile(symbol: OnboardingCategories.symbol(for: topic.category ?? ""), size: 36)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(topic.label)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(LucakuColor.textPrimary)
                                 .lineLimit(2)
-                            Text(topic.category)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(LucakuColor.textSecondary)
-                                .lineLimit(1)
+                            // No line at all when the category is unknown.
+                            // A subtitle reading "Your topics" under a topic
+                            // says nothing and looks like a mistake.
+                            if let category = topic.category {
+                                Text(category)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(LucakuColor.textSecondary)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                         Button {
@@ -1931,11 +2323,11 @@ private struct CategoriesCard: View {
             HStack(spacing: 8) {
                 Image(systemName: selected ? "checkmark" : category.symbol)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(selected ? LucakuColor.bg : LucakuColor.icon)
+                    .foregroundStyle(selected ? LucakuColor.onPrimaryFill : LucakuColor.icon)
                     .frame(width: 30, height: 30)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(selected ? LucakuColor.textPrimary : LucakuColor.iconTile)
+                            .fill(selected ? LucakuColor.primaryFill : LucakuColor.iconTile)
                     )
                 Text(category.label)
                     .font(.system(size: 14, weight: .semibold))
@@ -1962,20 +2354,27 @@ private struct DetailCard: View {
 
     var body: some View {
         VStack(spacing: LucakuSpacing.sp2) {
-            CardBox {
-                CardTitle(
-                    title: flow.currentCategory?.label ?? "Details",
-                    subtitle: "\(flow.categoryNumber) of \(flow.categoryTotal). Tap to add, or type your own below."
-                )
-                WrapLayout {
-                    ForEach(flow.detailChoices, id: \.self) { item in
-                        Chip(title: item, isSelected: flow.selectedDetails.contains(item)) {
-                            flow.toggleDetail(item)
+            if !flow.detailChipsCollapsed {
+                CardBox {
+                    CardTitle(
+                        title: flow.currentCategory?.label ?? "Details",
+                        subtitle: "\(flow.categoryNumber) of \(flow.categoryTotal). Tap to add, or type your own below."
+                    )
+                    WrapLayout {
+                        ForEach(flow.detailChoices, id: \.self) { item in
+                            Chip(title: item, isSelected: flow.selectedDetails.contains(item)) {
+                                flow.toggleDetail(item)
+                            }
                         }
                     }
                 }
             }
             ChoiceButtons {
+                // Collapsed once the customer starts typing — see
+                // `detailChipsCollapsed`. One tap brings them back.
+                if flow.detailChipsCollapsed {
+                    SecondaryButton(title: "Show ideas") { flow.showDetailIdeas() }
+                }
                 PrimaryButton(title: flow.nextCategoryTitle) { Task { await flow.nextCategoryTapped() } }
                 // Offered only while there are ideas left to show. A button
                 // that answers "Here are a few more." with the same six chips
@@ -2037,13 +2436,38 @@ private struct StyleCard: View {
         case .news: return "Neutral and concise, just the facts"
         case .story: return "Narrative, with context and a bit of an arc"
         case .casual: return "Like a friend catching you up"
+        case .dialogue: return "Two people talking it through, like a podcast"
+        }
+    }
+
+    /// One piece of news written three ways.
+    ///
+    /// "Narrative, with context and a bit of an arc" describes a style
+    /// without letting anyone hear it, and this is a choice about what the
+    /// customer will be listening to at six in the morning. The same story
+    /// in each voice settles it in a second, and the differences only show
+    /// when the facts are held constant.
+    private func sample(_ style: NarrationStyle) -> String {
+        switch style {
+        case .news:
+            return "“The Bank of the Republic held rates at 9.25% on Friday, its third hold in a row.”"
+        case .story:
+            return "“For the third meeting running, the Bank of the Republic sat on its hands — rates stay at 9.25%, and the pressure is building.”"
+        case .casual:
+            return "“No change on rates again — still 9.25%. That's three meetings in a row now.”"
+        case .dialogue:
+            return "“— Rates held at 9.25%, third meeting running.\n— Third? So they're not moving before the new year.”"
         }
     }
 
     var body: some View {
         CardBox {
             ForEach(NarrationStyle.allCases) { style in
-                OptionRow(title: OnboardingChatFlow.styleName(style), subtitle: blurb(style)) {
+                OptionRow(
+                    title: OnboardingChatFlow.styleName(style),
+                    subtitle: blurb(style),
+                    sample: sample(style)
+                ) {
                     Task { await flow.chooseStyle(style) }
                 }
             }

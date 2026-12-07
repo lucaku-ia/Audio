@@ -55,7 +55,7 @@ struct MiniPlayerView: View {
                     .frame(height: 2)
                     .overlay(alignment: .leading) {
                         Rectangle()
-                            .fill(LucakuColor.textPrimary)
+                            .fill(LucakuColor.primaryFill)
                             .frame(width: proxy.size.width * viewModel.currentBlockProgressFraction, height: 2)
                     }
             }
@@ -70,7 +70,7 @@ struct MiniPlayerView: View {
         .background {
             if drawsOwnChrome {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(LucakuColor.surface)
+                    .fill(LucakuColor.surfaceRaised)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(LucakuColor.borderSoft, lineWidth: 1)
@@ -107,7 +107,7 @@ struct MiniPlayerView: View {
                 if viewModel.isBuffering {
                     ProgressView()
                         .progressViewStyle(.circular)
-                        .tint(LucakuColor.textPrimary)
+                        .tint(LucakuColor.primaryFill)
                         .frame(width: 44, height: 44)
                 } else {
                     Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")

@@ -67,9 +67,9 @@ struct FeedbackSheet: View {
                 } label: {
                     Text("Send feedback")
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(LucakuColor.bg)
+                        .foregroundStyle(LucakuColor.onPrimaryFill)
                         .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LucakuColor.textPrimary))
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LucakuColor.primaryFill))
                 }
                 .buttonStyle(.plain)
                 .opacity(canSend ? 1 : 0.4)

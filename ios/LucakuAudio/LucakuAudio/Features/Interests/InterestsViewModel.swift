@@ -33,6 +33,12 @@ final class InterestsViewModel: ObservableObject {
         let label: String
         let question: String
         let categoryId: String?
+        /// On screen but not yet saved. The chip is drawn faded while this
+        /// is true, so the list reacts to the tap instead of sitting still
+        /// for the second the model takes to read the request.
+        var pending: Bool = false
+
+        static let pendingPrefix = "pending:"
     }
 
     /// Something removed that can be put back.
@@ -147,7 +153,13 @@ final class InterestsViewModel: ObservableObject {
 
     private static func topic(from r: RequestOut) -> Topic {
         Topic(id: r.id, label: r.structured.topic, question: r.rawText,
-              categoryId: InterestCatalog.categoryId(for: r.structured.topic + " " + r.rawText))
+              // The backend's own category first. It was decided by the model
+              // that read the request, so it knows "NU" is a stock; the local
+              // list below is keyword matching and never had ticker symbols.
+              // Kept as the fallback for requests structured before the field
+              // existed.
+              categoryId: InterestCatalog.normalize(r.structured.category)
+                  ?? InterestCatalog.categoryId(for: r.structured.topic + " " + r.rawText))
     }
 
     private func recomputeCategories() {
@@ -313,13 +325,30 @@ final class InterestsViewModel: ObservableObject {
 
     /// Submits the bar's text as a new standing `Request`; the AI Platform
     /// categorizes it (and may reject it with its own `rejected_reason`).
+    /// Adds what the customer typed, showing it immediately.
+    ///
+    /// The round trip is a model call: measured at a median of about 0.9
+    /// seconds against production, worst case two. That is quick for what it
+    /// does and far too long to leave the screen unchanged — the text used
+    /// to sit in the box with nothing else moving until the answer came
+    /// back, which reads as the app ignoring you. The chip now appears at
+    /// once, greyed, and either firms up or disappears with the reason.
     func submitFreeText(token: String) async {
         let text = freeTextQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSubmittingFreeText else { return }
         isSubmittingFreeText = true
         confirmation = nil
         errorMessage = nil
-        defer { isSubmittingFreeText = false }
+
+        let placeholderId = Topic.pendingPrefix + UUID().uuidString
+        topics.append(Topic(id: placeholderId, label: text, question: text,
+                            categoryId: nil, pending: true))
+        freeTextQuery = ""
+
+        defer {
+            isSubmittingFreeText = false
+            topics.removeAll { $0.id == placeholderId }
+        }
         do {
             let request = try await APIClient.shared.createRequest(
                 rawText: text.count < 5 ? InterestCatalog.followText(text) : text,
@@ -327,13 +356,15 @@ final class InterestsViewModel: ObservableObject {
             )
             let topic = Self.topic(from: request)
             topics.append(topic)
-            freeTextQuery = ""
             if let cat = topic.categoryId {
                 confirmation = "Added \u{201C}\(topic.label)\u{201D} \u{2014} Lucaku will track it daily under \(label(forCategory: cat))."
             } else {
                 confirmation = "Added \u{201C}\(topic.label)\u{201D}. You'll hear about it from your next episode."
             }
         } catch {
+            // Put the words back in the box so the customer can edit rather
+            // than retype them.
+            freeTextQuery = text
             errorMessage = error.localizedDescription
         }
     }
@@ -431,6 +462,14 @@ enum InterestCatalog {
     static func followText(_ label: String) -> String { "Keep me up to date on \(label)." }
 
     /// Keyword categorisation, only used for the tile caption/colour/icon.
+    /// The backend's category names onto this app's category ids. They agree
+    /// everywhere except personalFinance, which is snake_case here.
+    static func normalize(_ backendCategory: String?) -> String? {
+        guard let backendCategory, !backendCategory.isEmpty else { return nil }
+        if backendCategory == "personalFinance" { return "personal_finance" }
+        return backendCategory
+    }
+
     static func categoryId(for text: String) -> String? {
         let t = text.lowercased()
         let rules: [(String, [String])] = [

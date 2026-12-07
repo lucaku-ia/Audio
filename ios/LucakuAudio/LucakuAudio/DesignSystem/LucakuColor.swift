@@ -55,10 +55,33 @@ public enum LucakuColor {
 
     // MARK: - Tokens
 
-    /// --bg — #F2F2F7 light / #000000 dark
+    /// --bg — #FFFFFF light / #000000 dark
+    ///
+    /// White, and the same value as `surface`, which is the whole point: in
+    /// light mode a card's background now matches the page behind it, so the
+    /// cards dissolve and what is left is type, space and hairlines.
+    ///
+    /// It used to be #EFF2F3 -- a grey leaning a few degrees toward `accent`.
+    /// That is a reasonable thing to do, and it was the wrong problem. Every
+    /// element on a screen had the same white panel, the same radius and the
+    /// same weight, so nothing led and the whole thing read as assembled
+    /// rather than designed. Taking the grey away costs one token and removes
+    /// every one of those panels at once; `surfaceRaised` is what is left for
+    /// the single element per screen that is actually allowed to lift.
+    ///
+    /// Dark mode keeps black-on-#1C1C1E: a dark UI needs elevation to read at
+    /// all, and Apple's own dark lists are built that way.
     public static let bg = dynamic(
-        light: rgb(242, 242, 247),
+        light: rgb(255, 255, 255),
         dark: rgb(0, 0, 0)
+    )
+
+    /// The one surface still permitted to sit above the page: today's episode
+    /// card, and nothing else. Barely there in light mode on purpose -- it is
+    /// a hint of elevation, not a panel.
+    public static let surfaceRaised = dynamic(
+        light: rgb(246, 248, 249),
+        dark: rgb(28, 28, 30)
     )
 
     /// --surface — #FFFFFF light / #1C1C1E dark
@@ -120,6 +143,21 @@ public enum LucakuColor {
         light: rgb(30, 100, 126, 0.16),
         dark: rgb(116, 185, 209, 0.24)
     )
+
+    /// --primary-fill — the surface of a primary action: a Play button, a
+    /// selected chip, a filled tab indicator.
+    ///
+    /// This did not exist. Every such control filled itself with
+    /// `textPrimary`, the ink colour, so the app's primary actions were pure
+    /// black while `accent` appeared on a microphone glyph and a play arrow
+    /// and nowhere else. Two identities on one screen, and neither read as
+    /// chosen. Emphasis and ink are different jobs and now have different
+    /// tokens: change this one line to restyle every primary action in the
+    /// app.
+    public static let primaryFill = accent
+
+    /// Foreground for anything drawn on top of `primaryFill`.
+    public static let onPrimaryFill = accentOn
 
     /// --accent-on — #FFFFFF light / #05262F dark
     /// (Foreground color to place on top of a solid `accent` fill.)

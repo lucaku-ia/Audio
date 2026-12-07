@@ -148,12 +148,19 @@ struct MiniPlayerHost: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.tabViewBottomAccessory {
-                if isVisible {
+            // The accessory has to be attached conditionally, not merely left
+            // empty. The system draws its glass bar for the slot itself, so
+            // `tabViewBottomAccessory { if isVisible { … } }` rendered an
+            // empty white strip above the tab bar on every screen whenever
+            // nothing was playing.
+            if isVisible {
+                content.tabViewBottomAccessory {
                     // The system draws the glass behind it, so the card's own
                     // surface and shadow are switched off.
                     MiniPlayerView(viewModel: viewModel, drawsOwnChrome: false)
                 }
+            } else {
+                content
             }
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {

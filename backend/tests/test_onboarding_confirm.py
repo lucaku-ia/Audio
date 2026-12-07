@@ -96,7 +96,7 @@ async def test_confirm_on_demand_returns_before_pipeline_finishes(full_db_sessio
     elapsed = time.monotonic() - start
 
     assert result.path == "on_demand"
-    assert "about an hour from now" in result.message
+    assert "is being made now" in result.message
     # The mocked pipeline call alone sleeps 0.35s; confirm() returning in a
     # small fraction of that proves it never awaited the background task.
     assert elapsed < 0.1, f"confirm() took {elapsed:.3f}s — looks like it's blocking on generation again"
@@ -113,29 +113,21 @@ async def test_confirm_on_demand_returns_before_pipeline_finishes(full_db_sessio
 
 
 @pytest.mark.asyncio
-async def test_confirm_scheduled_path_triggers_no_background_generation(full_db_session, monkeypatch):
-    """>=60 minutes out takes the 'scheduled' branch — app.services.scheduler's
-    own ticker creates that GenerationJob later, at T-60, so confirm() must
-    not also kick off a background run itself (that would race the ticker
-    and/or double up on the (customer, fecha, path) idempotency key)."""
-    patch_ai_pipeline_forbidden(monkeypatch, "the pipeline must not run from the scheduled path")
+async def test_confirm_generates_now_even_when_delivery_time_is_hours_away(
+    full_db_session, monkeypatch
+):
+    """The first episode does not wait for the chosen time. Someone who
+    finishes onboarding at 11pm having picked 7am would otherwise open an
+    empty app for eight hours, on the screen where they decide whether this
+    product does anything at all."""
     created_tasks: list = []
     _spy_create_task(monkeypatch, created_tasks)
 
-    cliente = await _make_customer(full_db_session, delivery_in_minutes=120)  # >= 60 -> scheduled
+    cliente = await _make_customer(full_db_session, delivery_in_minutes=600)  # 10 hours out
 
     result = await onboarding.confirm(cliente, full_db_session)
-    assert result.path == "scheduled"
-    assert created_tasks == []  # nothing was ever scheduled in the background
-
-    # Give any stray task a chance to run. patch_ai_pipeline_forbidden raises
-    # on any pipeline call, so reaching this line at all is the assertion.
-    await asyncio.sleep(0)
-
-    jobs = (await full_db_session.execute(
-        select(GenerationJob).where(GenerationJob.customer_id == cliente.id)
-    )).scalars().all()
-    assert jobs == []
+    assert result.path == "on_demand"
+    assert len(created_tasks) == 1  # the pipeline was kicked off now, not at T-60
 
 
 @pytest.mark.asyncio
@@ -174,8 +166,8 @@ async def test_confirm_response_body_shape_unchanged_by_the_fix(full_db_session,
     cliente.idioma = "en"  # the message is now localized (see tests/test_language.py for es)
     result = await onboarding.confirm(cliente, full_db_session)
 
-    assert result.message.startswith("Your first episode will be ready by ")
-    assert "From tomorrow, every day at " in result.message
+    assert result.message.startswith("Your first episode is being made now")
+    assert "After that, every day at " in result.message
     assert result.path == "on_demand"
     assert isinstance(result.first_episode_eta, datetime)
     assert result.day_zero_sample is None  # no shared inventory exists in a fresh DB — see Defect 3 tests

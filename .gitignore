@@ -12,3 +12,6 @@ ios/LucakuAudio/*.xcodeproj/xcuserdata/
 ios/LucakuAudio/*.xcodeproj/project.xcworkspace/xcuserdata/
 ios/LucakuAudio/DerivedData/
 ios/LucakuAudio/build/
+
+# Scratch worktrees created for parallel agents — never part of the repo.
+.claude/worktrees/

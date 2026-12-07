@@ -239,10 +239,10 @@ struct InterestSheet: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(filled ? LucakuColor.bg : LucakuColor.textPrimary)
+                .foregroundStyle(filled ? LucakuColor.onPrimaryFill : LucakuColor.textPrimary)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 40)
-                .background(Capsule().fill(filled ? LucakuColor.textPrimary : LucakuColor.fill))
+                .background(Capsule().fill(filled ? LucakuColor.primaryFill : LucakuColor.fill))
         }
         .buttonStyle(.plain)
     }

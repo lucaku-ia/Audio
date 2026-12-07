@@ -148,8 +148,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "El cambio de duración máxima se aplica desde tu próximo episodio.",
     },
     "profile_language_applies": {
-        "en": "Language updated for the app, the voice and the news immediately; episodes reflect it from the next one.",
-        "es": "Idioma actualizado de inmediato para la app, la voz y las noticias; los episodios lo reflejan desde el próximo.",
+        # Careful with "the app": the iOS interface is not localised -- every
+        # label in it is a hardcoded English literal. This setting changes the
+        # language your CONTENT is written and spoken in, nothing else, and
+        # saying otherwise is why it reads as "I changed it and nothing happened".
+        "en": "The voice and your news switch over now; episodes follow from the next one. The app's own menus are English only for the time being.",
+        "es": "La voz y tus noticias cambian ahora; los episodios, desde el próximo. Los menús de la app están solo en inglés por ahora.",
     },
     "profile_delivery_updated": {
         "en": "Delivery time updated — your next episode arrives {when} ({tz}).",
@@ -165,8 +169,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "es": "Tu primer episodio llega hoy a las {time}, y todos los días después.",
     },
     "onboarding_first_episode_on_demand": {
-        "en": "Your first episode will be ready by {eta} (about an hour from now). From tomorrow, every day at {time}.",
-        "es": "Tu primer episodio estará listo a las {eta} (en cerca de una hora). Desde mañana, todos los días a las {time}.",
+        "en": "Your first episode is being made now and will be ready by {eta}. After that, every day at {time}.",
+        "es": "Tu primer episodio se está creando ahora y estará listo a las {eta}. Después, todos los días a las {time}.",
     },
     # Home suggestions
     "home_because_you_follow": {

@@ -361,8 +361,8 @@ struct LoginView: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 54)
-            .foregroundStyle(LucakuColor.bg)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LucakuColor.textPrimary))
+            .foregroundStyle(LucakuColor.onPrimaryFill)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LucakuColor.primaryFill))
         }
         .buttonStyle(.plain)
         .disabled(!canSubmit)
