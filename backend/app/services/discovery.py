@@ -62,7 +62,10 @@ NONE, BLOCKED = "none", "blocked"  # response-only states
 
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_S = 45 * 60
-LEASE_S = 30 * 60
+# One text (<= MAX_TEXT_CHARS) is ONE single-voice provider request with a 120 s httpx
+# timeout and no transport retry, so 8 min is a comfortable worst case. Kept short so a
+# deploy/SIGTERM mid-voicing does not hold in-flight slots (DISCOVERY_MAX_INFLIGHT) for long.
+LEASE_S = 8 * 60
 RESET_AFTER_S = 24 * 3600  # a row that exhausted its attempts may be tried again after this
 GLOBAL_LOCK_KEY = 7_201_001  # serializes check + claim across all discovery voicings
 POLL_HINT_S = 3
@@ -117,14 +120,15 @@ def _state(row: NewsItemAudio | None, now: datetime) -> tuple[str, str | None, i
     updated = _aware(row.updated_at)
     age = (now - updated).total_seconds() if updated is not None else RESET_AFTER_S + 1
     exhausted = (row.attempts or 0) >= MAX_ATTEMPTS
+    started = _aware(row.voicing_started_at)
+    live = row.status == VOICING and started is not None and (now - started).total_seconds() < LEASE_S
+    if live:
+        return VOICING, None, POLL_HINT_S  # in flight, even on the last attempt
     if exhausted and row.status in (VOICING, FAILED):
         # No more tries for RESET_AFTER_S, then the row may be tried afresh (no permanent dead end).
         wait = RESET_AFTER_S - age
         return (FAILED, "discovery_failed", int(wait) + 1) if wait > 0 else (NONE, None, None)
-    started = _aware(row.voicing_started_at)
     if row.status == VOICING:
-        if started is not None and (now - started).total_seconds() < LEASE_S:
-            return VOICING, None, POLL_HINT_S
         return NONE, None, None  # crashed worker: reclaimable
     if row.status == FAILED:
         wait = RETRY_BACKOFF_S - age
@@ -349,7 +353,7 @@ async def _set_log_cost(db: AsyncSession, log_id, cost: float) -> None:
 async def _voice_with(db: AsyncSession, row_id, log_id, claimed_at: datetime, text_: str, key: str) -> None:
     try:
         audio, cost, timestamps = await ai_platform.synthesize(
-            db, text_, key, customer_id=ai_platform.DISCOVERY_SENTINEL)
+            db, text_, key, customer_id=ai_platform.DISCOVERY_SENTINEL, single_voice=True)
     except ai_platform.AIBlocked as exc:
         await _set_log_cost(db, log_id, 0.0)  # never reached the provider: release the reservation
         await _finish(db, row_id, claimed_at, status=PENDING, voicing_started_at=None, error=exc.code,

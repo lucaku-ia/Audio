@@ -1283,9 +1283,13 @@ async def synthesize(
     request_id: uuid.UUID | None = None,
     episode_id: uuid.UUID | None = None,
     with_timestamps: bool = True,
+    single_voice: bool = False,
 ) -> tuple[bytes, float, list[dict] | None]:
     """
     Text-to-speech for one script, in one voice or two.
+
+    single_voice=True forces the one-voice path (never parses speaker labels);
+    used for text that is not a script, e.g. discovery news summaries.
 
     A script written as a conversation -- speaker labels at the start of each
     turn, see app.services.dialogue -- is voiced turn by turn, alternating
@@ -1297,7 +1301,7 @@ async def synthesize(
     turns together are the same characters as the whole script. It does make
     one HTTP request per turn instead of one per block.
     """
-    turns = dialogue.parse_turns(text)
+    turns = [] if single_voice else dialogue.parse_turns(text)
     if len(turns) < 2:
         return await _synthesize_one(
             db, text, voice_id, customer_id, request_id, episode_id, with_timestamps)

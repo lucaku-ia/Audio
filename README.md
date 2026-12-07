@@ -1516,7 +1516,7 @@ Design: `docs/capsules-design.md` rev 3 sections 8.2/9 and `docs/cx-decisions.md
 
 **Server config (env):** `DISCOVERY_DAILY_CEILING_USD` (10), `DISCOVERY_MAX_VOICINGS_PER_USER_DAY` (10), `DISCOVERY_ITEM_MAX_AGE_HOURS` (48). Kill switch `AI_GLOBAL_KILL_SWITCH` applies. Spend is attributed to `DISCOVERY_SENTINEL` (`UUID(int=2)`), a distinct branch of `ai_platform.guard_paid_call` (kill switch + ceiling summed from the committed `discovery_voicing_log.cost`), not the news sentinel and not a customer.
 
-**Data.** New tables via `create_all` (no new column on an existing table, nothing in `COLUMNAS_ESPERADAS`): `news_item_audio` (shared, no user data, unique (news_item_id, voice_key), lease 30 min, attempts cap 3) and `discovery_voicing_log` (customer_id, news_item_id, voice_key, cost, created_at: rate-limit counter and spend ledger). Account export lists the caller's `discovery_voicings`; deletion sets the ledger's `customer_id` to NULL (the cost stays so the ceiling is honest); shared audio is not deleted.
+**Data.** New tables via `create_all` (no new column on an existing table, nothing in `COLUMNAS_ESPERADAS`): `news_item_audio` (shared, no user data, unique (news_item_id, voice_key), lease 8 min, attempts cap 3) and `discovery_voicing_log` (customer_id, news_item_id, voice_key, cost, created_at: rate-limit counter and spend ledger). Account export lists the caller's `discovery_voicings`; deletion sets the ledger's `customer_id` to NULL (the cost stays so the ceiling is honest); shared audio is not deleted.
 
 **Tests:** `backend/tests/test_discovery.py` (fakes only).
 

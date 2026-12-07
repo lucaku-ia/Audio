@@ -34,10 +34,13 @@ pytestmark = pytest.mark.asyncio
 class FakeTTS:
     def __init__(self, *, fail: int = 0, delay: float = 0.0, cost: float | None = 0.1, guard: bool = False, exc=None):
         self.exc = exc
+        self.single_voice_flags: list[bool] = []
         self.calls: list[tuple[str, str | None, uuid.UUID]] = []
         self.fail, self.delay, self.cost, self.guard = fail, delay, cost, guard
 
-    async def __call__(self, db, text, voice_id, customer_id, request_id=None, episode_id=None, with_timestamps=True):
+    async def __call__(self, db, text, voice_id, customer_id, request_id=None, episode_id=None, with_timestamps=True,
+                       single_voice=False):
+        self.single_voice_flags.append(single_voice)
         if self.guard:
             await ai_platform.guard_paid_call(db, customer_id, "synthesize")
         self.calls.append((text, voice_id, customer_id))
@@ -330,6 +333,52 @@ async def test_stale_lease_is_reclaimed_and_fresh_lease_is_not(full_db_session, 
     got = (await db.execute(select(NewsItemAudio))).scalar_one()
     await db.refresh(got)
     assert got.status == "voiced" and got.attempts == 2
+
+
+async def test_last_attempt_in_flight_is_reported_voicing_then_voiced(full_db_session, monkeypatch):
+    tts = FakeTTS(delay=0.4)
+    monkeypatch.setattr(ai_platform, "synthesize", tts)
+    db = full_db_session
+    me, (item,) = await _setup(db)
+    db.add(NewsItemAudio(news_item_id=item.id, voice_key="default", language="en", status="pending", attempts=2))
+    await db.commit()
+    async with _client(db, me, own_sessions=True) as c:
+        assert (await _post(c, item)).json()["status"] == "voicing"  # claims attempt 3
+        await asyncio.sleep(0.1)
+        mid = await c.get(f"/api/news/{item.id}/audio")
+        assert mid.json()["status"] == "voicing" and mid.json()["code"] is None
+        again = await _post(c, item)  # a second tap during the last attempt
+        assert again.json()["status"] == "voicing"
+        await discovery.drain()
+        done = await c.get(f"/api/news/{item.id}/audio")
+        assert done.json()["status"] == "voiced" and len(tts.calls) == 1
+
+
+async def test_discovery_voices_label_looking_text_with_one_voice(full_db_session, monkeypatch):
+    tts = FakeTTS()
+    monkeypatch.setattr(ai_platform, "synthesize", tts)
+    db = full_db_session
+    me, (item,) = await _setup(db, title="Arsenal: late winner", short="Arteta: we were brilliant.\nSaka: a special night.")
+    async with _client(db, me) as c:
+        await _post(c, item)
+        await discovery.drain()
+    assert tts.single_voice_flags == [True]
+
+
+async def test_single_voice_flag_bypasses_dialogue_parsing(monkeypatch):
+    seen = []
+
+    async def one(db, text, voice_id, customer_id, request_id=None, episode_id=None, with_timestamps=True):
+        seen.append(text)
+        return b"A", 0.0, None
+
+    monkeypatch.setattr(ai_platform, "_synthesize_one", one)
+    script = "Ana: hello there.\nLuis: hi, how are you?"
+    await ai_platform.synthesize(None, script, "v", uuid.uuid4(), single_voice=True)
+    assert seen == [script]
+    seen.clear()
+    await ai_platform.synthesize(None, script, "v", uuid.uuid4())
+    assert len(seen) == 2
 
 
 # ── link: related capsule ────────────────────────────────────────────────────
