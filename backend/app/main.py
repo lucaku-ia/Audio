@@ -9,10 +9,11 @@ from app.core.errors import CodedHTTPException
 from app.core.i18n import DEFAULT_LANGUAGE, language_from_accept_header, msg
 from app.db.session import engine, Base, AsyncSessionLocal
 from app.db.migraciones import ejecutar_migraciones
+from app.services import discovery as discovery_service
 # Import every model so create_all() sees them
 from app.models import (
     cliente, request, profile, episode, generation_job, instrumentation, onboarding, prompt_registry,
-    source_catalogue, findings_cache, news, feedback,
+    source_catalogue, findings_cache, news, feedback, discovery,
 )  # noqa: F401
 from app.services.ai_platform import (
     ModelUnavailable, BudgetExceededError, AIKillSwitchError,
@@ -62,6 +63,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await scheduler.stop()
+        await discovery_service.drain(timeout=30)  # let in-flight (already paid) discovery voicings finish
 
 
 app = FastAPI(

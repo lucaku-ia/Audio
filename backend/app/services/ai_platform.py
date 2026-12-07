@@ -43,6 +43,7 @@ both seeding and the fallback path, not dead code.
 """
 import asyncio
 import base64
+import contextvars
 import json
 import logging
 import os
@@ -121,6 +122,30 @@ class AIKillSwitchError(AIBlocked):
 _NEWS_CUSTOMER_SENTINEL = uuid.UUID(int=0)
 
 
+# Discovery audio (a news item voiced on tap, paid by the platform) is attributed to
+# this DISTINCT sentinel. It is NOT a news caller: guard_paid_call gives it its own
+# branch (kill switch + a daily ceiling summed from the committed discovery ledger).
+DISCOVERY_SENTINEL = uuid.UUID(int=2)
+
+
+class DiscoveryCeilingError(AIBlocked):
+    """Today's (UTC) discovery voicing spend reached DISCOVERY_DAILY_CEILING_USD."""
+    code = "discovery_ceiling"
+
+    def __init__(self, *, spent: float, limit: float, purpose: str = ""):
+        super().__init__("Discovery daily ceiling reached")
+        self.spent, self.limit, self.purpose = spent, limit, purpose
+
+
+async def discovery_spent_today(db: AsyncSession, *, now: datetime | None = None) -> float:
+    """Today's (UTC) committed discovery spend. Read from the ledger table, NOT from
+    AICall rows (those roll back with a failed caller's transaction)."""
+    from app.models.discovery import DiscoveryVoicingLog
+    query = select(func.coalesce(func.sum(DiscoveryVoicingLog.cost), 0)).where(
+        DiscoveryVoicingLog.created_at >= _utc_day_start(now))
+    return float((await db.execute(query)).scalar_one())
+
+
 def _is_news_caller(customer_id: uuid.UUID | None) -> bool:
     return customer_id is None or customer_id == _NEWS_CUSTOMER_SENTINEL
 
@@ -130,8 +155,17 @@ def _utc_day_start(now: datetime | None = None) -> datetime:
     return now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+class ProviderTransportError(RuntimeError):
+    """The provider call died in transit (timeout, dropped connection): it MAY have been billed."""
+
+
+# The estimated cost the current discovery task already reserved in the ledger; the guard
+# subtracts it so a task never counts against its own reservation. Set per task by services.discovery.
+discovery_own_reservation: contextvars.ContextVar[float] = contextvars.ContextVar("discovery_own_reservation", default=0.0)
+
+
 async def spent_today(db: AsyncSession, customer_id: uuid.UUID | None = None, *,
-                      now: datetime | None = None) -> float:
+                      now: datetime | None = None, exclude_discovery: bool = False) -> float:
     """
     Sum of today's (UTC) AICall.cost, for one customer or (None) everyone.
     AICall is the single source of truth for spend; there is no second ledger.
@@ -140,6 +174,8 @@ async def spent_today(db: AsyncSession, customer_id: uuid.UUID | None = None, *,
     query = select(func.coalesce(func.sum(AICall.cost), 0)).where(AICall.creado_en >= _utc_day_start(now))
     if customer_id is not None:
         query = query.where(AICall.context["customer_id"].as_string() == str(customer_id))
+    elif exclude_discovery:
+        query = query.where(func.coalesce(AICall.context["customer_id"].as_string(), "") != str(DISCOVERY_SENTINEL))
     return float((await db.execute(query)).scalar_one())
 
 
@@ -158,6 +194,15 @@ async def guard_paid_call(db: AsyncSession, customer_id: uuid.UUID | None, purpo
     """
     if ai_config.ai_kill_switch_on():
         raise AIKillSwitchError(purpose)
+    if customer_id == DISCOVERY_SENTINEL:
+        limit = ai_config.discovery_daily_ceiling_usd()
+        spent = await discovery_spent_today(db) - discovery_own_reservation.get()
+        if spent >= limit:
+            if emit:
+                await emit_budget_exceeded(db, scope="discovery", spent=spent, limit=limit,
+                                           customer_id=None, purpose=purpose)
+            raise DiscoveryCeilingError(spent=spent, limit=limit, purpose=purpose)
+        return
     if _is_news_caller(customer_id):
         return
 
@@ -168,7 +213,7 @@ async def guard_paid_call(db: AsyncSession, customer_id: uuid.UUID | None, purpo
             await _refuse(db, "customer", spent, per_customer, customer_id, purpose, emit)
     global_limit = ai_config.ai_daily_budget_global_usd()
     if global_limit > 0:
-        spent = await spent_today(db, None)
+        spent = await spent_today(db, None, exclude_discovery=True)  # discovery has its own ceiling
         if spent >= global_limit:
             await _refuse(db, "global", spent, global_limit, customer_id, purpose, emit)
 
@@ -1238,9 +1283,13 @@ async def synthesize(
     request_id: uuid.UUID | None = None,
     episode_id: uuid.UUID | None = None,
     with_timestamps: bool = True,
+    single_voice: bool = False,
 ) -> tuple[bytes, float, list[dict] | None]:
     """
     Text-to-speech for one script, in one voice or two.
+
+    single_voice=True forces the one-voice path (never parses speaker labels);
+    used for text that is not a script, e.g. discovery news summaries.
 
     A script written as a conversation -- speaker labels at the start of each
     turn, see app.services.dialogue -- is voiced turn by turn, alternating
@@ -1252,7 +1301,7 @@ async def synthesize(
     turns together are the same characters as the whole script. It does make
     one HTTP request per turn instead of one per block.
     """
-    turns = dialogue.parse_turns(text)
+    turns = [] if single_voice else dialogue.parse_turns(text)
     if len(turns) < 2:
         return await _synthesize_one(
             db, text, voice_id, customer_id, request_id, episode_id, with_timestamps)
@@ -1338,7 +1387,7 @@ async def _synthesize_one(
             rejected_reason=f"{type(exc).__name__}: cost estimated, provider may have billed"[:200],
             creado_en=datetime.now(timezone.utc),
         ))
-        raise RuntimeError(f"ElevenLabs synthesize failed: transport error {type(exc).__name__}") from exc
+        raise ProviderTransportError(f"ElevenLabs synthesize failed: transport error {type(exc).__name__}") from exc
     latency_ms = int((time.monotonic() - start) * 1000)
 
     if response.status_code >= 400:

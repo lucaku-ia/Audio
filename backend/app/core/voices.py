@@ -131,6 +131,13 @@ __all__ = [
 ]
 
 
+def canonical_key(language: str | None, voice: str | None) -> str | None:
+    """The catalogue KEY for `voice` (a key, or the real id configured for one)
+    within `language`'s allowlist, or None when it is not allowed there."""
+    option = _find(voice, language_for(language))
+    return option.key if option else None
+
+
 def co_host_key(voice: str | None, language: str | None = None) -> str:
     """The second voice for a two-person episode: the other voice in the same
     language as `voice`.
