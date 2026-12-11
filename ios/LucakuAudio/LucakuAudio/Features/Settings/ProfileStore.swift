@@ -8,6 +8,9 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var history: [RecentEpisodeOut] = []
     @Published private(set) var historyLoaded = false
     @Published private(set) var pushStatus: UNAuthorizationStatus = .notDetermined
+    /// Today's episode as the backend sees it, for Profile's "Your episode".
+    /// Home reads the same banner; Profile is where its detail lives now.
+    @Published private(set) var banner: BannerOut?
 
     /// Playable previous episodes (synthesised "no news" days have no id).
     var playableHistory: [RecentEpisodeOut] {
@@ -32,6 +35,17 @@ final class ProfileStore: ObservableObject {
             historyCursor = nil
         }
         historyLoaded = true
+    }
+
+    /// GET /api/home, for the banner alone.
+    ///
+    /// `loadHistory` also calls this endpoint, but only as a fallback when
+    /// /api/episodes is unavailable, so the banner cannot be picked up there
+    /// -- on the normal path that branch never runs. Failure is silent on
+    /// purpose: "Your episode" degrades to the settings summary it was before,
+    /// which is still true and still useful.
+    func loadBanner(token: String) async {
+        banner = try? await APIClient.shared.home(token: token).banner
     }
 
     /// Loads the next page when `episode` is the last row shown.

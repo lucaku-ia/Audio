@@ -105,6 +105,10 @@ private extension View {
 
 struct HomeTopCard: View {
     let state: HomeTopState
+    /// Home passes `true`: one row, no progress machinery. The detail it
+    /// leaves out is `EpisodeProgressDetail`, which Profile mounts instead.
+    /// `false` keeps the original full card for previews and any other caller.
+    var compact = false
     var headline: String = "Your daily briefing"
     var storyCount: Int = 0
     var durationS: Int?
@@ -128,7 +132,7 @@ struct HomeTopCard: View {
 
     var body: some View {
         switch state {
-        case .ready, .playing: episodeCard
+        case .ready, .playing: compact ? AnyView(compactEpisodeRow) : AnyView(episodeCard)
         case .caughtUp: caughtUpCard
         case .noTopics: noTopicsCard
         default: makingCard
@@ -136,6 +140,70 @@ struct HomeTopCard: View {
     }
 
     // MARK: 3.1 / 3.2
+
+    /// Home's whole episode presence: art, what it is, and Play.
+    ///
+    /// The full `episodeCard` below gives the same three facts 112 pt of
+    /// artwork and a full-width button, and on a screen whose actual job is
+    /// the news that reads as the app shouting its own plumbing. One row says
+    /// the same thing and leaves the fold for stories.
+    private var compactEpisodeRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LucakuColor.episodeArt)
+                    .frame(width: 56, height: 56)
+                    .overlay(
+                        Image(systemName: "waveform")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.34))
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Today's episode")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.3)
+                        .foregroundStyle(LucakuColor.textSecondary)
+                    Text(headline)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(LucakuColor.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(metaLine)
+                        .font(.system(size: 13))
+                        .foregroundStyle(LucakuColor.textSecondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: actions.onPlay) {
+                    Image(systemName: state == .playing && isPlayingNow ? "pause.fill" : "play.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(LucakuColor.onPrimaryFill)
+                        .frame(width: 46, height: 46)
+                        .background(Circle().fill(LucakuColor.primaryFill))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(state == .playing && isPlayingNow ? "Pause" : "Play today's episode")
+            }
+            // Only while it is actually playing: a hairline of progress, and
+            // tapping it opens the player. Nothing when it is merely ready.
+            if state == .playing {
+                Button(action: actions.onOpenPlayer) {
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(LucakuColor.borderSoft)
+                            Capsule().fill(LucakuColor.primaryFill)
+                                .frame(width: proxy.size.width * min(1, max(0, playbackFraction)))
+                        }
+                    }
+                    .frame(height: 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open the player")
+            }
+        }
+        .homeCard(padding: 12)
+    }
 
     private var episodeCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -226,8 +294,6 @@ struct HomeTopCard: View {
         }
     }
 
-    private var showsSteps: Bool { state == .firstDay || state == .onItsWay }
-
     private var makingCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
@@ -253,10 +319,19 @@ struct HomeTopCard: View {
                 }
             }
 
-            if showsSteps { stepsView }
-            if state == .generating { countdownView }
-            if (state == .onItsWay || state == .notStarted), let eta { flowLine(eta: eta) }
+            if !compact {
+                EpisodeProgressDetail(
+                    state: state,
+                    topicsCount: topicsCount,
+                    eta: eta,
+                    generatingSince: generatingSince,
+                    onGenerate: actions.onGenerate
+                )
+            }
 
+            // Kept even when compact: with no episode yet this is the only
+            // control that starts one, so dropping it would leave Home with
+            // nothing to act on.
             if state == .notStarted {
                 CardPrimaryButton(title: "Generate my episode now", icon: "waveform", action: actions.onGenerate)
             }
@@ -269,77 +344,10 @@ struct HomeTopCard: View {
         .homeCard()
     }
 
-    /// Researching N topics -> Writing your script -> Recording your voice.
-    private var stepsView: some View {
-        TimelineView(.periodic(from: .now, by: 5)) { context in
-            let current = stepIndex(at: context.date)
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(["Researching \(topicsPhrase)", "Writing your script", "Recording your voice"].enumerated()), id: \.offset) { index, text in
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(index < current ? LucakuColor.primaryFill : Color.clear)
-                                .overlay(Circle().strokeBorder(index < current ? Color.clear : (index == current ? LucakuColor.textPrimary : LucakuColor.border), lineWidth: index == current ? 2 : 1.5))
-                            if index < current {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(LucakuColor.onPrimaryFill)
-                            }
-                        }
-                        .frame(width: 22, height: 22)
-                        Text(text)
-                            .font(.system(size: 15, weight: index == current ? .bold : .medium))
-                            .foregroundStyle(LucakuColor.textPrimary)
-                    }
-                    .opacity(index <= current ? 1 : 0.5)
-                }
-            }
-            .padding(.leading, 4)
-        }
-    }
-
-    private func stepIndex(at date: Date) -> Int {
-        guard let eta else { return 0 }
-        let left = max(0, eta.timeIntervalSince(date))
-        let p = min(0.99, max(0, 1 - left / 120))
-        return p < 0.45 ? 0 : (p < 0.8 ? 1 : 2)
-    }
-
-    /// Countdown once generation has started (about two minutes).
-    private var countdownView: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = generatingSince.map { context.date.timeIntervalSince($0) } ?? 0
-            let left = max(0, 120 - Int(elapsed))
-            Text(left > 0 ? "About \(HomeFormat.clock(left)) left" : "Almost there…")
-                .font(.system(size: 15, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(LucakuColor.textPrimary)
-        }
-    }
-
-    /// "Research starts at 13:30 and will be ready at 14:30" + Start now.
-    private func flowLine(eta: Date) -> some View {
-        let start = eta.addingTimeInterval(-3600)
-        let started = Date() >= start
-        return HStack(alignment: .center, spacing: 8) {
-            Text(started
-                 ? "Research started at \(HomeFormat.shortTime(start)) and will be ready at \(HomeFormat.shortTime(eta))."
-                 : "Research starts at \(HomeFormat.shortTime(start)) and will be ready at \(HomeFormat.shortTime(eta)).")
-                .font(LucakuTypography.footnote)
-                .foregroundStyle(LucakuColor.textSecondary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if state == .onItsWay {
-                Button(action: actions.onGenerate) {
-                    Text("Start now")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(LucakuColor.textPrimary)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
+    // `showsSteps`, `stepsView`, `stepIndex`, `countdownView` and `flowLine`
+    // all moved to EpisodeProgressDetail, which Profile mounts and this card
+    // composes above when it is not compact. They were about to exist in two
+    // places at once; one copy is the whole point of the move.
 
     // MARK: 3.15
 

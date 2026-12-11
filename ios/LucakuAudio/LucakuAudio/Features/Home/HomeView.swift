@@ -198,6 +198,9 @@ struct HomeView: View {
         let state = topState(home)
         HomeTopCard(
             state: state,
+            // One row on Home. The progress steps, the countdown and the
+            // research window are in Profile under "Your episode" now.
+            compact: true,
             headline: debugState != nil ? Self.debugHeadline : (home?.banner.headline ?? "Your daily briefing"),
             storyCount: debugState != nil ? 4 : (home?.banner.blocks.count ?? home?.banner.requestsCount ?? 0),
             durationS: debugState != nil ? 17 * 60 : home?.banner.durationS,
