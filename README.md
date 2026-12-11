@@ -734,6 +734,39 @@ for the synthesized spec these screens were built from. These files aren't
 committed to this repo (they were produced as local design artifacts this
 session) — ask if you need them moved in.
 
+### Where the episode lives (2026-12-11)
+
+Founder feedback on Home, twice: *"It has so many things in one display.
+Definitely move the 'your episode' to the profile section"*, and earlier *"I
+think its better to move the 'your episode' section to the top on the profile
+maybe?"*
+
+Home was giving the episode 112 pt of artwork, a full-width Play button, and —
+while one was being made — three checkbox rows (Researching N topics / Writing
+your script / Recording your voice), a ticking countdown and a two-line
+research-window sentence. That is a progress report. It sat above the news
+every morning on the screen whose actual job is the news.
+
+The split now:
+
+- **Home gets one row.** `HomeTopCard(compact: true)`: 56 pt art, "Today's
+  episode", the headline, `N stories · N min`, and a round Play. While playing
+  it adds a 3 pt progress hairline that opens the player. Roughly 190 pt of
+  screen became roughly 90 pt, and the first story is above the fold.
+- **Profile gets the detail.** The steps, countdown and research window moved
+  into `Features/Home/EpisodeProgressDetail.swift`, which Profile's "Your
+  episode" section mounts above the existing Ready-at / Length / Style
+  summary, under a one-line status ("Being made now, ready around 12:12 PM.").
+  `HomeTopCard` composes the same view when `compact == false`, so there is one
+  copy, not two.
+- **`ProfileStore.loadBanner`** is new. `loadHistory` already called
+  `/api/home`, but only as a fallback when `/api/episodes` is unavailable, so
+  the banner could not be picked up there. Failure is silent: "Your episode"
+  degrades to the settings summary it was before.
+
+Kept deliberately: the "Generate my episode now" button survives `compact`,
+because with no episode yet it is the only control on Home that starts one.
+
 ### The strip-back pass (2026-12-04)
 
 Founder feedback on the shipped app: *"The look and feel still feels like an AI

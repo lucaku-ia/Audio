@@ -226,6 +226,24 @@ struct SettingsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(LucakuColor.textTertiary)
                 }
+                // What today's episode is doing, which Home used to spell out
+                // in three checkbox rows above the news. It belongs on the
+                // page you open to ask that question, not on the one you open
+                // to read.
+                if let status = episodeStatusLine {
+                    Text(status)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(LucakuColor.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let progressState {
+                    EpisodeProgressDetail(
+                        state: progressState,
+                        topicsCount: store.banner?.requestsCount ?? 0,
+                        eta: store.banner?.eta
+                    )
+                    Divider().overlay(LucakuColor.borderSoft)
+                }
                 HStack(spacing: 0) {
                     episodeFact("clock", "Ready at",
                                 viewModel.hasDeliveryTime
@@ -244,6 +262,38 @@ struct SettingsView: View {
             .padding(.top, 14)
         }
         .buttonStyle(.plain)
+    }
+
+    /// One sentence for the banner state. Home's own mapping also folds in
+    /// local playback and a generation started from that device; neither is
+    /// knowable here, so this reads the backend's state only -- which is the
+    /// honest thing for a page that is reporting rather than driving.
+    private var episodeStatusLine: String? {
+        guard let banner = store.banner else { return nil }
+        switch banner.state {
+        case "ready":
+            return banner.headline ?? "Today's episode is ready."
+        case "making":
+            if let eta = banner.eta { return "Being made now, ready around \(HomeFormat.shortTime(eta))." }
+            return "Being made now."
+        case "late":
+            return "Running a little long. It will arrive today."
+        case "empty_day":
+            return "Nothing new today. Your next one arrives tomorrow."
+        case "re_entry":
+            return "Welcome back. Your next episode is being lined up."
+        default:
+            return nil
+        }
+    }
+
+    /// Only the two states that have progress worth showing.
+    private var progressState: HomeTopState? {
+        switch store.banner?.state {
+        case "making": return .onItsWay
+        case "late": return .late
+        default: return nil
+        }
     }
 
     private func episodeFact(_ symbol: String, _ label: String, _ value: String) -> some View {
@@ -370,7 +420,8 @@ struct SettingsView: View {
         guard let token = session.accessToken else { return }
         async let settings: Void = viewModel.load(token: token)
         async let history: Void = store.loadHistory(token: token)
-        _ = await (settings, history)
+        async let banner: Void = store.loadBanner(token: token)
+        _ = await (settings, history, banner)
     }
 
     private func signOut() async {

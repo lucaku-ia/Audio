@@ -177,7 +177,7 @@ private struct NewsDaySection: View {
                         }
                     }
                     let unread = store.unreadCount(in: group)
-                    Text("\(group.stories.count) stories · \(unread > 0 ? "\(unread) unread" : "all read")")
+                    Text("\(group.stories.count) stor\(group.stories.count == 1 ? "y" : "ies") · \(unread > 0 ? "\(unread) unread" : "all read")")
                         .font(.system(size: 12))
                         .foregroundStyle(LucakuColor.textSecondary)
                 }
