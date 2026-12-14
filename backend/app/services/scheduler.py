@@ -72,6 +72,7 @@ Deferred:
 import asyncio
 import logging
 import os
+import uuid
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -97,11 +98,11 @@ def _floor_to_minute(dt: datetime) -> datetime:
     return dt.replace(second=0, microsecond=0)
 
 
-async def _due_candidates(db) -> list[tuple[Cliente, date]]:
+async def _due_candidates(db) -> list[tuple[uuid.UUID, date]]:
     """
     Onboarded customers with >=1 active Request whose T-60 instant, in
     their own delivery_timezone, falls in the current minute. Each result
-    pairs the customer with the delivery date (their own local date) the
+    pairs the customer *id* with the delivery date (their own local date) the
     triggered episode is for — which is *not* always "today" server-side:
     a delivery_time before 01:00 local fires its T-60 trigger the previous
     local evening, so the delivery date is one day ahead of the trigger's
@@ -123,7 +124,12 @@ async def _due_candidates(db) -> list[tuple[Cliente, date]]:
     )
     result = await db.execute(stmt)
 
-    due: list[tuple[Cliente, date]] = []
+    # Ids, not ORM instances, and deliberately so: `_tick` rolls this same
+    # session back when a customer fails, and a rollback expires every object
+    # in the session's identity map -- including the rows for customers this
+    # tick has not reached yet. Handing those expired instances to the next
+    # iteration is what made one bad customer kill the whole tick.
+    due: list[tuple[uuid.UUID, date]] = []
     for cliente, perfil in result.all():
         try:
             tz = ZoneInfo(perfil.delivery_timezone)
@@ -137,7 +143,7 @@ async def _due_candidates(db) -> list[tuple[Cliente, date]]:
         for delivery_date in (now_local.date(), now_local.date() + timedelta(days=1)):
             trigger_at = datetime.combine(delivery_date, perfil.delivery_time, tzinfo=tz) - timedelta(minutes=_LEAD_MINUTES)
             if _floor_to_minute(trigger_at) == now_local:
-                due.append((cliente, delivery_date))
+                due.append((cliente.id, delivery_date))
                 break
     return due
 
@@ -155,9 +161,14 @@ async def _already_has_scheduled_job(db, customer_id, delivery_date: date) -> bo
 
 async def _tick() -> None:
     async with AsyncSessionLocal() as db:
-        for cliente, delivery_date in await _due_candidates(db):
+        for customer_id, delivery_date in await _due_candidates(db):
             try:
-                if await _already_has_scheduled_job(db, cliente.id, delivery_date):
+                if await _already_has_scheduled_job(db, customer_id, delivery_date):
+                    continue
+                # Loaded fresh inside the loop, after any previous iteration's
+                # rollback, so this instance is always attached and populated.
+                cliente = await db.get(Cliente, customer_id)
+                if cliente is None:  # deleted between the scan and now
                     continue
                 await run_generation(db, cliente, path=EpisodePath.scheduled, fecha=delivery_date)
             except Exception:
@@ -167,7 +178,15 @@ async def _tick() -> None:
                 # try/except) can leave this shared session's transaction aborted,
                 # which would otherwise fail every subsequent customer in this tick too.
                 await db.rollback()
-                logger.exception("scheduler: failed to trigger scheduled generation for customer %s", cliente.id)
+                # `customer_id` is a plain UUID, never an ORM attribute. The
+                # rollback above has just expired every instance in this
+                # session, so reading `cliente.id` here would trigger a lazy
+                # refresh -- IO, from a context with no greenlet -- and raise
+                # MissingGreenlet *from the error handler*. That is exactly what
+                # happened in production: the handler died before it could log,
+                # the exception escaped to _run_forever, and the scheduled
+                # episode silently never fired, every day, for any customer.
+                logger.exception("scheduler: failed to trigger scheduled generation for customer %s", customer_id)
 
         try:
             await check_late_jobs(db)
