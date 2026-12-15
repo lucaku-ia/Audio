@@ -32,6 +32,28 @@ from app.models.discovery import NewsItemAudio, DiscoveryVoicingLog  # noqa: E40
 from app.models.feedback import Feedback, FeedbackSignal, ProblemReport  # noqa: E402,F401
 
 
+@pytest.fixture(autouse=True)
+def _reset_global_engine_pool():
+    """
+    Production code reaches for AsyncSessionLocal -- the app's *global* engine
+    -- in places the tests drive with their own engine: the scheduler tick, and
+    episode_generator's concurrent research, which gives each topic its own
+    session. That global engine pools asyncpg connections, every test runs in a
+    fresh event loop, and a pooled connection is bound to the loop that opened
+    it. So the second test to touch the global engine inherits a connection
+    whose loop is closed, and fails with a confusing MissingGreenlet or a
+    terminated connection -- while passing in isolation.
+
+    Disposing the pool around every test keeps that class of failure out of the
+    suite. Synchronous on purpose: it must run even for non-async tests, and
+    dispose() on an engine with no checked-out connections needs no loop.
+    """
+    from app.db import session as _session
+    _session.engine.sync_engine.dispose()
+    yield
+    _session.engine.sync_engine.dispose()
+
+
 @pytest_asyncio.fixture
 async def db_session():
     """

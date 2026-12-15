@@ -1,10 +1,18 @@
+import logging
 import os
 from pathlib import Path
 from pydantic_settings import BaseSettings
 
 
+# The value SECRET_KEY falls back to when nothing sets it. It is in this
+# public repository, so anyone can forge a token signed with it -- see
+# validar_secret_key() below, which refuses to let a deployed environment
+# boot on it rather than letting it serve forgeable logins in silence.
+SECRET_KEY_INSEGURA = "change_this_in_production"
+
+
 class Settings(BaseSettings):
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "change_this_in_production")
+    SECRET_KEY: str = os.getenv("SECRET_KEY", SECRET_KEY_INSEGURA)
     # "Session persists across app restarts until the customer explicitly logs out" — Login PRD §4
     ACCESS_TOKEN_EXPIRE_DAYS: int = 30
 
@@ -103,3 +111,42 @@ def discovery_item_max_age_hours() -> float:
 def discovery_max_inflight() -> int:
     """Most discovery voicings that may be in flight at once, platform-wide."""
     return max(1, int(_env_float("DISCOVERY_MAX_INFLIGHT", 5)))
+
+
+def validar_secret_key() -> None:
+    """
+    Fail closed on the placeholder SECRET_KEY, loudly, at boot.
+
+    SECRET_KEY signs every access token. On the fallback value above --
+    which is committed to a public repo -- anyone can mint a token for any
+    customer, and nothing about the running app looks wrong: logins
+    succeed, the API answers, no error is logged. A deployment that is
+    quietly forgeable is strictly worse than one that refuses to start,
+    because only the second kind gets noticed.
+
+    So a *deployed* environment raises and boot-loops. Railway marks the
+    deploy failed against the /health healthcheck and keeps the previous
+    version serving, which makes this safe to be strict about.
+
+    "Deployed" is read from the platform rather than guessed:
+    RAILWAY_ENVIRONMENT_NAME is injected into every Railway service, and
+    APP_ENV covers anywhere else this is ever hosted. Local development and
+    the test suite set neither, so they keep the convenient default and get
+    a warning instead -- the one place where booting beats not booting.
+    """
+    if settings.SECRET_KEY != SECRET_KEY_INSEGURA:
+        return
+
+    entorno = os.getenv("RAILWAY_ENVIRONMENT_NAME") or os.getenv("APP_ENV")
+    if entorno:
+        raise RuntimeError(
+            f"SECRET_KEY is still the placeholder {SECRET_KEY_INSEGURA!r} in "
+            f"deployed environment {entorno!r}. That value is public, so every "
+            "access token here would be forgeable by anyone. Set a real "
+            "SECRET_KEY on the service and redeploy; refusing to start."
+        )
+
+    logging.getLogger(__name__).warning(
+        "SECRET_KEY is the insecure default. Fine for local development; this "
+        "would refuse to boot if RAILWAY_ENVIRONMENT_NAME or APP_ENV were set."
+    )

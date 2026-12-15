@@ -467,6 +467,114 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs at `http://localhost:8000/docs` once running.
 
+## Infrastructure assessment and hardening (2026-12-15)
+
+A full review of what production actually is, prompted by the founder asking
+whether the setup is any good and whether it can carry thousands of customers.
+Short answer recorded here: the application architecture is better than the
+infrastructure around it, the shape is the scaling constraint rather than the
+machine, and one gap was serious enough to fix the same day.
+
+### What production is
+
+One Railway container in `iad` (1 replica, 24 vCPU / 24 GB limits, using
+~0.17 GB and almost no CPU), auto-deploying from `main`. Postgres 18 as a
+separate service (13.7 MB, 57 customers, 100% cache hit, 3 of 500 connections).
+Audio on a 50 GB volume at `/data/media`, 0.82 GB used, served by
+`StaticFiles` straight off the app container.
+
+### Fixed here
+
+**Backups did not exist.** Neither volume had a schedule and PITR was off, so
+losing the database volume meant losing every account, topic and episode
+permanently, with no copy anywhere. Now: DAILY + WEEKLY on both volumes, and
+point-in-time recovery on Postgres (continuous WAL archiving to a bucket, so
+recovery is to the second rather than to last night). Backups are billed as
+incremental storage and do *not* consume the 50 GB the volume has for data.
+
+**The healthcheck was never wired up.** `/health` existed and worked, but
+Railway was not configured to poll it, so a broken deploy went live unverified
+and a wedged container was never restarted. Now `healthcheckPath: /health`,
+120s timeout, `restartPolicyType: ON_FAILURE` with 10 retries.
+
+**`SECRET_KEY` failed open.** It fell back to `"change_this_in_production"` --
+a value in this public repo -- so a deployed environment missing the variable
+would boot successfully and issue forgeable tokens, silently.
+`config.validar_secret_key()` now raises at startup when the placeholder is in
+use and `RAILWAY_ENVIRONMENT_NAME` or `APP_ENV` is set; local and test keep the
+default with a warning. This pairs with the healthcheck above: the boot-loop is
+caught, the deploy is marked failed, and the previous version keeps serving.
+
+**CI does not gate anything -- NOT yet fixed, needs a human.** `backend-tests.yml`
+runs but `main` has no branch protection and Railway's `checkSuites` is off, so
+a red build ships. Making the check required first requires deleting the
+workflow's `paths: backend/**` filter, because a required check that never
+reports blocks a pull request forever -- which is exactly what that filter does
+to an iOS-only or docs-only change. The suite is ~20s, so running it on
+everything costs far less than that class of bug.
+
+That edit is blocked for Claude: the GitHub token here has `repo` but not
+`workflow` scope, so pushes touching `.github/workflows/**` are rejected
+outright. Someone with workflow scope must delete the two `paths:` blocks, and
+branch protection requiring the `pytest` check goes on immediately after.
+
+### Research now runs concurrently
+
+Research is the long pole: one web-search model call per topic, previously
+strictly sequential, so sixteen topics meant sixteen round trips end to end.
+`RESEARCH_CONCURRENCY` (default 4) now bounds an `asyncio.gather` over them.
+
+Two things made this more than a one-line change, both of which would have been
+silent corruption rather than a crash:
+
+- **Each task needs its own session.** An `AsyncSession` is not safe for
+  concurrent use and `research_topic` does real DB work (prompt lookup,
+  findings-cache read/write, AI-call logging, events). Tasks take their own
+  from `AsyncSessionLocal`; per-request values are read into plain locals in a
+  sequential pass first, so no lazy load can fire on the shared session from
+  inside a coroutine. `_promote_pending_version` stays sequential too.
+- **Each task must commit.** `findings_store` and `events` only ever flush --
+  committing is the caller's job, and with the shared `db` it happened later in
+  `run_generation`. Closing an own-session without committing would have rolled
+  back every findings-cache write, quietly removing the one mechanism that
+  stops research cost scaling linearly with customers. Committing per topic
+  also makes paid research durable when a later stage fails, which is correct:
+  the money is already spent.
+
+`tests/test_research_concurrency.py` asserts peak simultaneous calls reach the
+limit (counted, not timed), that out-of-order completion still lands each
+topic's findings in its own slot, and that one failed topic still fails the
+episode.
+
+### Known and deliberately not fixed yet
+
+- **No job queue.** Generation runs inline; the route's own comment says it
+  should be queued. At ~10 min per episode, one container does ~6 per hour
+  against a 60-minute scheduler lead, so the ceiling is single-digit customers
+  per delivery slot.
+- **A second replica would double-send.** The scheduler has no distributed
+  lock (its module docstring says so), which is why scaling out needs the queue
+  first.
+- **Audio is local-disk and uncapped.** No object storage, no CDN, no retention
+  policy; ~16 MB per episode against 50 GB.
+- **Media URLs are unauthenticated capability URLs.** `/media/{uuid}.mp3` with
+  a random UUIDv4 -- unguessable, never expiring, no auth. Verified: no
+  directory listing, and the API itself correctly 401s anonymously.
+- **Migrations are additive-only.** `migraciones.py` handles ADD COLUMN, widen
+  varchar, add enum value and CREATE INDEX, with no version tracking and no
+  down path. See "The recurring migration gotcha" above.
+- **No query-level visibility.** `pg_stat_statements` is not installed and
+  tracing is off. 13 unused indexes (417 KB), including never-touched FTS ones.
+- **CORS is `allow_origins=["*"]`.** Harmless for a native iOS client; must be
+  narrowed before any web frontend exists.
+
+### Still nothing can generate
+
+Separately from all of the above: the Anthropic account is out of credits as of
+2026-12-15, so every model call returns `400 credit balance is too low`. The
+scheduler fires correctly and the failure is now logged properly -- see PR #90
+-- but no episode can be produced until the account is topped up.
+
 ## Deployment
 
 Railway (backend service + a Postgres service), auto-deploys on push to `main`.
