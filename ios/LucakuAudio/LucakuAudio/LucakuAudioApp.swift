@@ -14,6 +14,11 @@ struct LucakuAudioApp: App {
     // object via `@EnvironmentObject`.
     @StateObject private var playerViewModel = PlayerViewModel()
 
+    /// Drives which language the interface is drawn in. Observed here so a
+    /// change in Profile redraws the whole app rather than taking effect on
+    /// the next launch.
+    @StateObject private var language = LucakuLanguage.shared
+
     /// Per-device light/dark override; `.system` means "follow the phone".
     @AppStorage("appearancePreference") private var appearanceRaw = AppearancePreference.system.rawValue
 
@@ -26,6 +31,14 @@ struct LucakuAudioApp: App {
             ContentView()
                 .environmentObject(session)
                 .environmentObject(playerViewModel)
+                .environmentObject(language)
+                // Swapping the bundle changes what a *fresh* string lookup
+                // returns; it does not invalidate views already on screen,
+                // which hold strings resolved under the old language. Keying
+                // the tree on the language rebuilds it, so switching in
+                // Profile takes effect everywhere at once instead of leaving
+                // half the app in the language the customer just left.
+                .id(language.id)
                 // Follows the phone's own setting by default (.system → nil),
                 // overridable per device from Settings → Appearance. An earlier
                 // build hardcoded `.preferredColorScheme(.dark)` here, which

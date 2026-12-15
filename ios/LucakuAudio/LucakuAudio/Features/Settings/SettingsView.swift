@@ -249,7 +249,7 @@ struct SettingsView: View {
                                 viewModel.hasDeliveryTime
                                     ? ProfileFormat.time12(viewModel.deliveryTime) : "Not set")
                     episodeFact("timer", "Length",
-                                viewModel.maxLengthMinutes.map { "\($0) min" } ?? "No limit")
+                                viewModel.maxLengthMinutes.map { "Up to \($0) min" } ?? "No limit")
                     episodeFact("book", "Style", viewModel.narrationStyle.shortLabel)
                 }
             }

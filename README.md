@@ -2244,6 +2244,66 @@ Real ElevenLabs voice ids/names for both languages; whether existing English-onl
 (today it is served as a flagged fallback until Spanish items exist); whether to generate English shared inventory now (extra cost per tag per day);
 when to split audio language from UI language.
 
+### Language (es/en): the iOS half (2026-12-15)
+
+The decision above was only ever implemented server-side. The app had **no
+localisation at all** -- no `.strings`, no `.xcstrings`, no `NSLocalizedString`,
+321 hardcoded English literals, and an onboarding conversation with no Spanish
+in it. Since `Cliente.idioma` defaults to `es`, the typical customer got
+Spanish audio and Spanish news wrapped in an English app, and was onboarded
+entirely in English. That is now done.
+
+**How it works.** `DesignSystem/LucakuLanguage.swift` swaps the class of
+`Bundle.main` so `localizedString(forKey:value:table:)` reads from the chosen
+`.lproj`. Every lookup funnels through that one method, so hundreds of existing
+`Text("…")` call sites localise untouched, and the language follows the
+customer's setting rather than the phone's. `.environment(\.locale,)` was
+rejected: it governs formatting, and whether it also redirects
+`LocalizedStringKey` lookup has varied between SwiftUI releases.
+
+`Localizable.xcstrings` holds 217 keys. The key *is* the English string, so
+anything untranslated falls back to English rather than showing a raw key --
+which makes partial coverage safe.
+
+**Which language.** Spanish phone → Spanish; English phone → English;
+**anything else → English** (a Brazilian customer should not land in Spanish).
+`LucakuLanguage.deviceDefault` is the single rule, used both for the interface
+and for the `idioma` sent at signup, so the two cannot drift. A choice made in
+Profile overrides the phone permanently, and is applied only after the server
+confirms the save.
+
+**Three things that do not localise, by design:**
+- The customer's own words (`userSays(raw:)`) -- already in their language.
+- Backend-localized messages (`say(raw:)`) -- the server did it.
+- `OnboardingCategories.Spec.label` -- it travels to the backend as `category`
+  and is matched against English names there. `displayLabel` is the screen
+  half.
+
+**Gotcha worth remembering:** Swift maps an `Int` interpolation to `%lld`, not
+`%@`. Getting the specifier wrong means the key never matches at runtime and
+the string silently stays English. Three keys shipped wrong this way before
+being caught on screen.
+
+### "Local news" is now named for the country
+
+"Local" never said local to *what* -- someone in Bogotá could read it as their
+city, their department or the country, and those are three different products.
+The category is now `<Country> news` / `Noticias de <País>`, from
+`OnboardingPlace.current.localCategoryLabel`, with the country name itself
+localised (`Estados Unidos`, not `United States`, in a Spanish interface).
+Onboarding and Home share the one accessor so the same feed cannot end up with
+two names. The wire value stays `"Local news"`.
+
+### Episode length is a ceiling, not a promise
+
+`maxLengthMinutes` is a maximum, and the UI showed it as a flat "10 min". On a
+quiet day the pipeline has two minutes of material, so Profile read
+"Length: 10 min" directly above a card stamped "2 min" -- which looks like the
+app failed rather than like the news was thin. Every *setting* now reads
+"Up to 10 min", and onboarding asks how long it should be "at most … a ceiling,
+not a target". Real episode durations (`ProfileComponents.minutesLabel`,
+`HomeComponents.minutes`) stay flat numbers -- those are measurements.
+
 ### Language (es/en): review follow-ups
 - **Voice validation is transitional.** `PUT/PATCH /profile` accept a catalogue key of EITHER language (the shipped iOS picker hardcodes
   `valentina`/`andres` and a free-text field exists); a key of the other language is mapped to the customer's language default at
