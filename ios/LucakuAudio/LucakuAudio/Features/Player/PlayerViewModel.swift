@@ -317,6 +317,7 @@ final class PlayerViewModel: ObservableObject {
 
     func togglePlay() {
         guard hasEpisode else { return }
+        LucakuHaptics.tap()
         if audioService.currentItem == nil {
             ensureAudioLoaded()
         } else {

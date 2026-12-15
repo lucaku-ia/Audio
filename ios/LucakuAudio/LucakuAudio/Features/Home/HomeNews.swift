@@ -357,6 +357,7 @@ final class NewsStore: ObservableObject {
     func unreadCount(in group: NewsDayGroup) -> Int { group.stories.filter { !isRead($0) }.count }
 
     func toggleRead(_ story: NewsStory) {
+        LucakuHaptics.tap()
         setRead(story.id, to: !readIDs.contains(story.id))
     }
 
@@ -381,6 +382,7 @@ final class NewsStore: ObservableObject {
     }
 
     func markAllRead() {
+        LucakuHaptics.tap()
         let newlyRead = feed.map(\.id).filter { !readIDs.contains($0) }
         readIDs.formUnion(newlyRead)
         persist()

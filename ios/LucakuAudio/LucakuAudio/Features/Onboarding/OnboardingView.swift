@@ -117,6 +117,7 @@ struct OnboardingView: View {
             .onChange(of: flow.isTyping) { _, _ in scrollToBottom(proxy) }
             .onChange(of: flow.prompt) { _, _ in scrollToBottom(proxy) }
             .onChange(of: flow.vm.addedTopics.count) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: flow.unsentText) { _, text in restoreUnsentText(text) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             ChatHeader(status: flow.statusLine)
@@ -270,9 +271,20 @@ struct OnboardingView: View {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if speech.isListening { speech.stopListening() }
+        LucakuHaptics.tap()
         input = ""
         speech.transcript = ""
         Task { await flow.submit(text) }
+    }
+
+    /// Puts back text that never reached the server, unless the customer has
+    /// already started typing something else -- their new words win.
+    private func restoreUnsentText(_ text: String?) {
+        guard let text, !text.isEmpty else { return }
+        if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            input = text
+        }
+        flow.unsentText = nil
     }
 }
 
@@ -330,6 +342,16 @@ final class OnboardingChatFlow: ObservableObject {
     // Suggestions (2.4 / 2.5)
     @Published private(set) var suggestionChoices: [String] = []
     @Published private(set) var selectedSuggestions: Set<String> = []
+
+    /// Text the customer typed that did not reach the server.
+    ///
+    /// The composer clears optimistically on send, which is right -- waiting
+    /// on a round trip before the field empties feels broken. What was wrong
+    /// is that a failed send cleared it anyway, so the one moment someone had
+    /// actually invested effort was the moment their words were thrown away
+    /// and they had to retype from memory. The view puts this back in the
+    /// field and clears it again once read.
+    @Published var unsentText: String?
 
     // Guide me (2.6-2.8)
     @Published private(set) var selectedCategoryIds: Set<String> = []
@@ -927,6 +949,7 @@ final class OnboardingChatFlow: ObservableObject {
 
         let category = inDetail ? currentCategory?.label : nil
         var added: [String] = []
+        var failedTopics: [String] = []
         var failedWithMessage = false
         for topic in specific {
             // No label of our own: the model's extracted topic is used
@@ -939,19 +962,37 @@ final class OnboardingChatFlow: ObservableObject {
                 // Millonarios FC" does not read "Added I want to know about
                 // millonarios fc".
                 added.append(vm.addedTopics.last?.label ?? topic)
-            } else if await flushError() {
-                failedWithMessage = true
+            } else {
+                // The loop stops at the first failure, so everything after it
+                // was never attempted. Both count as not saved.
+                failedTopics.append(topic)
+                failedTopics.append(contentsOf: specific.drop(while: { $0 != topic }).dropFirst())
+                failedWithMessage = await flushError()
                 break
             }
         }
 
         if added.isEmpty {
             if inDetail { detailChipsCollapsed = true }
-            if !failedWithMessage {
+            if failedWithMessage {
+                // Their words go back in the field. Not for a rejection --
+                // "I didn't catch a topic" means the text was understood and
+                // found wanting, and handing it back would just look stuck.
+                LucakuHaptics.failure()
+                unsentText = text
+            } else {
                 await say("I didn't catch a topic there. Try a team, a company, a city or a person.", delay: 0.4)
             }
             prompt = saved == .understood && topicsToConfirm.isEmpty ? .start : saved
             return
+        }
+        // Some saved, some did not. Saying only "Added X" leaves the customer
+        // believing Y went in too, and they find out days later by its absence.
+        if !failedTopics.isEmpty {
+            LucakuHaptics.failure()
+            await say("\(joined(failedTopics)) did not save \u{2014} send it again and I'll retry.")
+        } else {
+            LucakuHaptics.success()
         }
         if inDetail {
             detailChipsCollapsed = true
@@ -1030,6 +1071,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     func toggleSuggestion(_ label: String) {
+        LucakuHaptics.selection()
         if selectedSuggestions.contains(label) { selectedSuggestions.remove(label) } else { selectedSuggestions.insert(label) }
     }
 
@@ -1039,19 +1081,39 @@ final class OnboardingChatFlow: ObservableObject {
         prompt = .none
         userSays(joined(labels))
         var added: [String] = []
+        var failed: [String] = []
         for label in labels {
             if await vm.addRequest(text: request(forTopic: label), label: label, token: token) {
                 added.append(label)
-            } else if await flushError() {
+            } else {
+                // Everything after the first failure fails the same way, so
+                // the rest are recorded as failed rather than retried here --
+                // flushError's one-bubble rule means re-trying would only
+                // produce silence and lose the labels.
+                failed.append(label)
+                _ = await flushError()
+                failed.append(contentsOf: labels.drop(while: { $0 != label }).dropFirst())
                 break
             }
         }
-        selectedSuggestions = []
+        // Only the saved ones leave the selection. A tap that did not reach
+        // the server used to be cleared along with the rest, so the chips
+        // came back unselected and the customer's choice was simply gone --
+        // then the flow ended on "I need at least one topic" after they had
+        // picked three. What stays selected is what they can retry.
+        selectedSuggestions = Set(failed)
         if !added.isEmpty {
             confirmedTopicIDs.formUnion(vm.addedTopics.map(\.id))
             suggestionOffset += 4
             refreshSuggestions()
+            LucakuHaptics.success()
             await say("Added \(joined(added)). Here are a few more, or tap I'm done.")
+        }
+        if !failed.isEmpty {
+            LucakuHaptics.failure()
+            await say(added.isEmpty
+                      ? "I could not save \(joined(failed)) just now. They are still selected \u{2014} tap Add selected to try again."
+                      : "\(joined(failed)) did not save. Still selected, so you can try again.")
         }
         prompt = .suggestions
     }
@@ -1074,6 +1136,16 @@ final class OnboardingChatFlow: ObservableObject {
         prompt = .none
         if let userText { userSays(userText) }
         if vm.activeRequestCount < 1 {
+            // Distinguish "you have not picked anything" from "you picked
+            // things and none of them saved". The second used to produce the
+            // first's wording, which tells someone who just tapped three
+            // chips that they tapped nothing.
+            if !selectedSuggestions.isEmpty {
+                LucakuHaptics.failure()
+                await say("I still have not managed to save \(joined(Array(selectedSuggestions))). Tap Add selected to try again \u{2014} I need one topic saved before we go on.")
+                prompt = .suggestions
+                return
+            }
             await say("I need at least one topic to build your first episode. What do you want to follow?")
             prompt = .start
             return
@@ -1262,6 +1334,7 @@ final class OnboardingChatFlow: ObservableObject {
     // MARK: Delivery (2.9)
 
     func chooseTime(_ label: String, hour: Int, minute: Int) async {
+        LucakuHaptics.selection()
         guard prompt == .time else { return }
         prompt = .none
         userSays(label)
@@ -1295,6 +1368,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     func chooseLength(_ minutes: Int?, label: String) async {
+        LucakuHaptics.selection()
         guard prompt == .length else { return }
         prompt = .none
         userSays(label)
@@ -1345,6 +1419,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     func chooseStyle(_ style: NarrationStyle) async {
+        LucakuHaptics.selection()
         guard prompt == .style else { return }
         prompt = .none
         userSays(Self.styleName(style))
@@ -1354,6 +1429,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     func chooseVoice(_ voice: Voice) async {
+        LucakuHaptics.selection()
         guard prompt == .voice else { return }
         prompt = .none
         userSays(voice.name)
