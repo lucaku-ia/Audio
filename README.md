@@ -2146,6 +2146,43 @@ Two traps when reading a string diff: Material Symbols icon names
 (`ios_share`, `fast_forward`, `content_copy`) never match because the app uses SF
 Symbols, and Swift escapes (`\u{00D7}` for ×) hide literals that are really there.
 
+## CX review (2026-12-15)
+
+Two passes over the real app in the Simulator against production -- signup, the
+whole onboarding conversation, Home, Interests, Profile, and an episode end to
+end. Not a code read.
+
+- `docs/cx-assessment-2026-12-15.md` -- the assessment, with what was verified
+  working and why each problem matters.
+- `docs/cx-changes-backlog.md` -- every change the two passes produced, 19
+  items, prioritised, with status.
+
+Confirmed working during the review: the full pipeline ran in production and the
+episode played back, which settles that **ElevenLabs is funded and working** --
+the last unverified dependency. Account deletion and data export are correctly
+implemented.
+
+Two items are already fixed:
+
+**Home now says when the feed is not yours.** The backend answers
+`no_follow_match` and the app re-asks for `scope=all`; that fallback was silent,
+so stories picked for nobody in particular appeared under the heading "Your
+news". `APINewsRepository` computed the flag, used it to choose the scope and
+discarded it. It is now carried through to the UI, which reads "Today's news"
+and names the topics it found nothing on. `NewsStore` keeps the customer's topic
+labels for that message, not just the categories inferred from them.
+
+**The onboarding avatar is recognisable again.** It drew the accent dot in
+`accent` on a circle filled with `primaryFill`, and `primaryFill` *is* `accent`
+-- the dot was invisible, leaving a bare "l" that reads as a capital I.
+
+The largest open item is the one this section's neighbour already decided:
+the language setting is documented as driving the app UI, and the backend
+implements that, but the iOS app has no localisation at all -- no `.strings`,
+no `NSLocalizedString`, 321 hardcoded English literals, and no Spanish
+onboarding copy. A Spanish-defaulted customer is onboarded in English. See
+item 13 of the backlog.
+
 ## Language (es/en)
 
 **Decision:** one language setting per customer drives the app UI, the audio voice,
