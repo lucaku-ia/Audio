@@ -1824,11 +1824,20 @@ private struct Avatar: View {
     var size: CGFloat = 26
 
     var body: some View {
+        // Both glyphs in onPrimaryFill, and the dot is NOT drawn in `accent`.
+        //
+        // It used to be: `primaryFill` IS `accent` (see LucakuColor), so the
+        // dot was accent on accent -- invisible. What survived was a bare
+        // lowercase "l", which at 36pt reads as a capital I, and the mark
+        // stopped looking like the "lucaku." wordmark it is derived from.
+        // The brand colour is carried by the circle; the glyphs sit on it.
         HStack(spacing: 0) {
-            Text("l").foregroundStyle(LucakuColor.onPrimaryFill)
-            Text(".").foregroundStyle(LucakuColor.accent)
+            Text("l")
+            Text(".")
         }
+        .foregroundStyle(LucakuColor.onPrimaryFill)
         .font(.system(size: size * 0.55, weight: .heavy))
+        .tracking(-0.3)   // matches Wordmark, so the two read as one mark
         .frame(width: size, height: size)
         .background(Circle().fill(LucakuColor.primaryFill))
         .accessibilityHidden(true)

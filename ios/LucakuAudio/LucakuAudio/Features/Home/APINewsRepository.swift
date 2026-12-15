@@ -25,6 +25,16 @@ final class APINewsRepository: NewsRepository {
     /// rather than an empty feed when nothing is written in the caller's yet.
     private(set) var servedOtherLanguage = false
 
+    /// True when the last fetch gave up on the customer's topics and asked for
+    /// the whole feed instead (`scope=all`).
+    ///
+    /// This used to be computed here, used to pick the scope, and thrown away.
+    /// The screen then presented everybody's news under the heading "Your
+    /// news", which is the product's central promise contradicting itself on
+    /// the first screen after signup -- and the customer had no way to tell a
+    /// quiet day from a broken app. Surfaced so the UI can say what happened.
+    private(set) var showingEverything = false
+
     func stories(token: String?, firstPage: NewsListOut?) async throws -> [NewsStory] {
         guard let token else { throw APIError.notAuthenticated }
         // Page 1 came with GET /home (followed scope, else all): only the
@@ -41,6 +51,7 @@ final class APINewsRepository: NewsRepository {
             page += 1
         }
         lastScope = scope
+        showingEverything = scope == "all"
         servedOtherLanguage = firstPage.languageFallback ?? false
         return all.map { Self.story(from: $0) }
     }
@@ -54,6 +65,7 @@ final class APINewsRepository: NewsRepository {
             items = try await fetchAll(scope: scope, token: token)
         }
         lastScope = scope
+        showingEverything = scope == "all"
         servedOtherLanguage = items.languageFallback
         return items.items.map { Self.story(from: $0) }
     }

@@ -132,6 +132,10 @@ protocol NewsRepository {
     /// been written in the customer's yet. Surfaced so switching to Spanish
     /// does not look like the setting did nothing.
     var servedOtherLanguage: Bool { get }
+    /// True when the last fetch found nothing on the customer's topics and
+    /// served the whole feed instead. Surfaced for the same reason as the
+    /// language fallback: an unexplained substitution reads as a broken app.
+    var showingEverything: Bool { get }
     func setRead(id: String, read: Bool, token: String) async throws
     func markAllRead(token: String) async throws
 }
@@ -139,6 +143,7 @@ protocol NewsRepository {
 extension NewsRepository {
     /// Sample and preview repositories never fall back.
     var servedOtherLanguage: Bool { false }
+    var showingEverything: Bool { false }
 }
 
 extension NewsRepository {
@@ -274,6 +279,16 @@ final class NewsStore: ObservableObject {
     /// Mirrors the repository after a load: the feed is in the other language
     /// because nothing exists in the customer's yet.
     @Published private(set) var servedOtherLanguage = false
+    /// Mirrors the repository after a load: nothing matched what the customer
+    /// follows, so this is everybody's feed rather than theirs.
+    @Published private(set) var showingEverything = false
+
+    /// The customer's topics, as they wrote them ("Real Madrid", "Nvidia").
+    ///
+    /// Kept alongside the inferred categories specifically so the empty case
+    /// can name them. "Nothing on Real Madrid or Nvidia yet today" proves the
+    /// product knows what was asked for; "no matches" proves nothing.
+    @Published private(set) var followedTopicNames: [String] = []
 
     private let repository: NewsRepository
     private let fallback: NewsRepository
@@ -300,6 +315,7 @@ final class NewsStore: ObservableObject {
             stories = live
             isLive = true
             servedOtherLanguage = repository.servedOtherLanguage
+            showingEverything = repository.showingEverything
             readIDs = Set(live.filter(\.serverRead).map(\.id))
             return
         }
@@ -310,7 +326,9 @@ final class NewsStore: ObservableObject {
     }
 
     /// Maps the customer's topics to categories; an empty result shows everything.
+    /// The original labels are kept too -- see `followedTopicNames`.
     func setFollowedTopics(_ topics: [String]) {
+        followedTopicNames = topics
         followed = Set(topics.compactMap(NewsCategory.infer(from:)))
     }
 
