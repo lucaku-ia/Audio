@@ -28,6 +28,13 @@ struct NewsSectionView: View {
             } header: {
                 header
             }
+            if store.showingEverything {
+                NewsFallbackNote(topics: store.followedTopicNames)
+                    .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
+                                              bottom: LucakuSpacing.sp3, trailing: LucakuSpacing.sp4))
+                    .listRowBackground(LucakuColor.bg)
+                    .listRowSeparator(.hidden)
+            }
             ForEach(store.groups) { group in
                 NewsDaySection(group: group, store: store)
             }
@@ -37,7 +44,7 @@ struct NewsSectionView: View {
     private var header: some View {
         HStack(alignment: .bottom, spacing: LucakuSpacing.sp3) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Your news")
+                Text(store.showingEverything ? "Today's news" : "Your news")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(LucakuColor.textPrimary)
                     .textCase(nil)
@@ -79,7 +86,74 @@ struct NewsSectionView: View {
         if store.servedOtherLanguage {
             return "\(lead) · shown in English until your topics are written in Spanish"
         }
+        if store.showingEverything {
+            return "\(lead) · not matched to your topics"
+        }
         return "\(lead) · swipe either way to mark read"
+    }
+}
+
+// MARK: - The fallback note
+
+/// Shown when the feed is everybody's rather than the customer's.
+///
+/// The backend answers `no_follow_match` and the app quietly re-asks for
+/// `scope=all`, which is the right engineering call -- an empty Home on day
+/// one would be worse. What was wrong is that the swap was silent: the
+/// heading still read "Your news" over stories picked for nobody in
+/// particular, so the product's whole proposition was contradicted on the
+/// first screen after signup, and a thin day looked identical to a broken
+/// app.
+///
+/// It names the actual topics rather than saying "your topics", because
+/// naming them is the proof the customer is looking for: the product did
+/// understand what they asked for, there simply is nothing on it yet.
+struct NewsFallbackNote: View {
+    let topics: [String]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: LucakuSpacing.sp3) {
+            Image(systemName: "sparkle.magnifyingglass")
+                .font(.system(size: 15))
+                .foregroundStyle(LucakuColor.textSecondary)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headline)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(LucakuColor.textPrimary)
+                Text("Here is what else is moving today.")
+                    .font(LucakuTypography.footnote)
+                    .foregroundStyle(LucakuColor.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LucakuColor.surface)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private var headline: String {
+        guard !topics.isEmpty else { return "Nothing on your topics yet today." }
+        return "Nothing on \(NewsFallbackNote.phrase(topics)) yet today."
+    }
+
+    /// "Real Madrid", "Real Madrid or Nvidia", "Real Madrid, Nvidia or
+    /// Colombian economy", then "Real Madrid, Nvidia or 3 more" -- a header is
+    /// not the place to list sixteen topics.
+    static func phrase(_ topics: [String]) -> String {
+        switch topics.count {
+        case 0: return ""
+        case 1: return topics[0]
+        case 2: return "\(topics[0]) or \(topics[1])"
+        case 3: return "\(topics[0]), \(topics[1]) or \(topics[2])"
+        default:
+            return "\(topics[0]), \(topics[1]) or \(topics.count - 2) more"
+        }
     }
 }
 
