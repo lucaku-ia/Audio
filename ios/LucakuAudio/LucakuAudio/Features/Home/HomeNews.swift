@@ -11,7 +11,9 @@ enum NewsCategory: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .local: return "Local news"
+        // Named for the country, not "Local" -- see Spec.displayLabel. Home
+        // and onboarding have to agree or the same feed is called two things.
+        case .local: return OnboardingPlace.current.localCategoryLabel
         case .politics: return "Politics & government"
         case .world: return "World"
         case .markets: return "Economy & business"

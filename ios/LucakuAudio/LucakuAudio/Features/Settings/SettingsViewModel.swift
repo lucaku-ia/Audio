@@ -73,6 +73,10 @@ final class SettingsViewModel: ObservableObject {
         voiceId = profile.voiceId ?? ""
         narrationStyle = profile.narrationStyle
         language = profile.language
+        // The customer's saved choice beats the phone, on every device and
+        // every launch. Until the profile loads we are showing the phone's
+        // language, which is the right guess but only a guess.
+        LucakuLanguage.shared.follow(profile.language)
         deliveryTimezone = profile.deliveryTimezone
         maxLengthMinutes = profile.maxLengthMinutes
         hasDeliveryTime = profile.deliveryTime != nil
@@ -145,6 +149,10 @@ final class SettingsViewModel: ObservableObject {
             savedVoiceId = result.voiceId
             savedNarrationStyle = result.narrationStyle
             savedLanguage = result.language
+            // Only after the server confirms it. Switching the interface on
+            // the tap and then failing to save would leave the app in a
+            // language the account does not have.
+            LucakuLanguage.shared.follow(result.language)
             savedDeliveryTime = result.deliveryTime
             savedDeliveryTimezone = result.deliveryTimezone
             savedMaxLengthMinutes = result.maxLengthMinutes

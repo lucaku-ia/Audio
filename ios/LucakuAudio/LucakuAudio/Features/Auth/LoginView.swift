@@ -35,6 +35,18 @@ struct LoginView: View {
     enum Mode: String, CaseIterable {
         case login = "Sign in"
         case signup = "Create account"
+
+        /// What to put on screen. The raw value stays English because it is
+        /// an identifier (and is persisted); this is the display form.
+        /// `Text(someString)` never localizes -- only a literal does -- so
+        /// rendering `rawValue` left the picker and the submit button in
+        /// English on a Spanish phone.
+        var label: String {
+            switch self {
+            case .login: return String(localized: "Sign in")
+            case .signup: return String(localized: "Create account")
+            }
+        }
     }
 
 
@@ -132,7 +144,8 @@ struct LoginView: View {
                     .padding(.vertical, 14)
 
                 VStack(spacing: LucakuSpacing.sp2) {
-                    providerButton(title: "Continue with Google", message: "Sign in with Google is coming soon.") {
+                    providerButton(title: String(localized: "Continue with Google"),
+                                   message: String(localized: "Sign in with Google is coming soon.")) {
                         Image("GoogleGLogo").resizable().renderingMode(.original).scaledToFit()
                             .frame(width: 18, height: 18)
                     }
@@ -200,7 +213,7 @@ struct LoginView: View {
                     errorMessage = nil
                     notice = nil
                 } label: {
-                    Text(m.rawValue)
+                    Text(m.label)
                         .font(.system(size: 14, weight: mode == m ? .bold : .medium))
                         .foregroundStyle(LucakuColor.textPrimary)
                         .frame(maxWidth: .infinity, minHeight: 34)
@@ -334,7 +347,9 @@ struct LoginView: View {
     }
 
     private var passwordPlaceholder: String {
-        mode == .signup ? "Password (8+ characters)" : "Password"
+        mode == .signup
+            ? String(localized: "Password (8+ characters)")
+            : String(localized: "Password")
     }
 
     private func field<Content: View>(icon: String, invalid: Bool, @ViewBuilder content: () -> Content) -> some View {
@@ -372,7 +387,7 @@ struct LoginView: View {
                 if isLoading {
                     ProgressView().tint(LucakuColor.bg)
                 } else {
-                    Text(mode.rawValue).font(.system(size: 17, weight: .bold))
+                    Text(mode.label).font(.system(size: 17, weight: .bold))
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 54)
@@ -472,7 +487,11 @@ struct LoginView: View {
             case .signup:
                 // Device locale, not hardcoded: Cliente.idioma is captured
                 // once here and inherited by onboarding and the generator.
-                let idioma = Locale.current.language.languageCode?.identifier == "es" ? "es" : "en"
+                //
+                // Same rule as the interface language, from the same place, so
+                // the two cannot drift: a new account's audio, news and app all
+                // start in the language the phone is set to.
+                let idioma = LucakuLanguage.deviceDefault.rawValue
                 token = try await APIClient.shared.signup(
                     SignupRequest(email: email, password: password, nombre: nombre, idioma: idioma)
                 )

@@ -125,7 +125,7 @@ struct InterestsView: View {
                         value: viewModel.deliveryTime.map(Self.display) ?? "Not set",
                         menu: nil, action: openTimeWheel),
             EpisodeTile(id: "length", icon: "timer", label: "Length",
-                        value: viewModel.maxLengthMinutes.map { "\($0) min" } ?? "No limit",
+                        value: viewModel.maxLengthMinutes.map { "Up to \($0) min" } ?? "No limit",
                         menu: .length, action: nil),
             EpisodeTile(id: "style", icon: "book", label: "Style",
                         value: viewModel.narrationStyle.shortLabel, menu: .style, action: nil),

@@ -343,7 +343,7 @@ struct YourEpisodeCard: View {
         viewModel.deliveryTime.map { "Every day at \(Self.fmt12($0))" } ?? "Choose a delivery time"
     }
 
-    private var lengthLabel: String { viewModel.maxLengthMinutes.map { "\($0) min" } ?? "No limit" }
+    private var lengthLabel: String { viewModel.maxLengthMinutes.map { "Up to \($0) min" } ?? "No limit" }
 
     private var summary: String {
         let len = viewModel.maxLengthMinutes.map { "Up to \($0) min" } ?? "Any length"

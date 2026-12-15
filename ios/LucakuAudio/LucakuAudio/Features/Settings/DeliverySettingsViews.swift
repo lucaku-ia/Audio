@@ -221,9 +221,12 @@ struct DeliverySettingsPage: View {
         identifier.replacingOccurrences(of: "_", with: " ")
     }
 
+    /// The length *setting*, which is a ceiling -- never a real episode's
+    /// duration. ProfileComponents.minutesLabel renders those, from actual
+    /// seconds, and stays a flat number.
     static func lengthLabel(_ minutes: Int?) -> String {
         guard let minutes else { return "No limit" }
-        return "\(minutes) min"
+        return "Up to \(minutes) min"
     }
 }
 

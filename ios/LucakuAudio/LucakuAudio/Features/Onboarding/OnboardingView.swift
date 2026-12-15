@@ -361,7 +361,7 @@ final class OnboardingChatFlow: ObservableObject {
     static var inputExample: String {
         let place = OnboardingPlace.current
         let local = place.sports.first ?? place.cities.first ?? "your team"
-        return "e.g. \(local), inflation, F1"
+        return String(localized: "e.g. \(local), inflation, F1")
     }
 
     @Published private(set) var categoryQueue: [OnboardingCategories.Spec] = []
@@ -513,9 +513,11 @@ final class OnboardingChatFlow: ObservableObject {
     // MARK: Derived
 
     var statusLine: String {
-        if isTyping { return "Typing…" }
-        if prompt == .starting || isRunningStart { return "Setting up your first episode…" }
-        return "Your news assistant"
+        // String, not Text, so each one has to be localized explicitly --
+        // a plain literal here would stay English.
+        if isTyping { return String(localized: "Typing…") }
+        if prompt == .starting || isRunningStart { return String(localized: "Setting up your first episode…") }
+        return String(localized: "Your news assistant")
     }
 
     /// 0 Topics, 1 Details, 2 Delivery, 3 Style.
@@ -537,7 +539,7 @@ final class OnboardingChatFlow: ObservableObject {
     /// times, one screen.
     var inputHint: String? {
         switch prompt {
-        case .time: return "Or type a time, like 6:45 am"
+        case .time: return String(localized: "Or type a time, like 6:45 am")
         default: return nil
         }
     }
@@ -546,9 +548,9 @@ final class OnboardingChatFlow: ObservableObject {
         switch prompt {
         case .start, .understood, .suggestions, .summary: return Self.inputExample
         case .detail:
-            if let example = currentCategory?.example { return "Add your own, like \(example)" }
-            return "Message Lucaku"
-        default: return "Message Lucaku"
+            if let example = currentCategory?.example { return String(localized: "Add your own, like \(example)") }
+            return String(localized: "Message Lucaku")
+        default: return String(localized: "Message Lucaku")
         }
     }
 
@@ -562,7 +564,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     var nextCategoryTitle: String {
-        if let next = categoryQueue.first { return "Next: \(next.label)" }
+        if let next = categoryQueue.first { return String(localized: "Next: \(next.displayLabel)") }
         return "I'm done with details"
     }
 
@@ -584,7 +586,13 @@ final class OnboardingChatFlow: ObservableObject {
     var deliveryTimeText: String { Self.timeFormatter.string(from: vm.deliveryTime) }
 
     var lengthText: String {
-        vm.maxLengthMinutes.map { "\($0) min" } ?? "As long as it needs"
+        // "Up to", not a flat number. The field is maxLengthMinutes -- a
+        // ceiling -- and showing it as "10 min" promises ten minutes of
+        // episode. On a quiet day the pipeline has two minutes of material,
+        // so Profile ended up reading "Length: 10 min" directly above a card
+        // stamped "2 min", which looks like the app failed rather than like
+        // the news was thin.
+        vm.maxLengthMinutes.map { "Up to \($0) min" } ?? "As long as it needs"
     }
 
     var styleName: String { Self.styleName(vm.narrationStyle) }
@@ -615,7 +623,24 @@ final class OnboardingChatFlow: ObservableObject {
 
     // MARK: Chat primitives
 
-    private func say(_ text: String, delay: Double = 0.7) async {
+    /// Lucaku says something. The argument is a `String.LocalizationValue`,
+    /// not a `String`, which is what makes this whole conversation
+    /// translatable without touching its ~57 call sites.
+    ///
+    /// Swift turns an interpolated localization value into a format key at
+    /// compile time: `say("Added \(label).")` looks up `"Added %@."` and
+    /// substitutes afterwards. Had this stayed `String`, interpolation would
+    /// have produced a finished English sentence with nothing left to
+    /// translate -- which is exactly why the onboarding chat had no Spanish
+    /// in it while the rest of the product did.
+    ///
+    /// Use `say(raw:)` for text that is already in the right language,
+    /// such as a message the backend localized and sent us.
+    private func say(_ key: String.LocalizationValue, delay: Double = 0.7) async {
+        await say(raw: String(localized: key), delay: delay)
+    }
+
+    private func say(raw text: String, delay: Double = 0.7) async {
         isTyping = true
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         isTyping = false
@@ -623,7 +648,15 @@ final class OnboardingChatFlow: ObservableObject {
         saveChat()
     }
 
-    private func userSays(_ text: String) {
+    /// A bubble on the customer's side that the app put there -- tapping a
+    /// chip, confirming a summary. Localized, because the app wrote it.
+    private func userSays(_ key: String.LocalizationValue) {
+        userSays(raw: String(localized: key))
+    }
+
+    /// The customer's own words. Never localized: they are already in
+    /// whatever language the customer typed.
+    private func userSays(raw text: String) {
         messages.append(Message(role: .user, text: text))
         saveChat()
     }
@@ -644,7 +677,7 @@ final class OnboardingChatFlow: ObservableObject {
             return true
         }
 
-        await say(message, delay: 0.3)
+        await say(raw: message, delay: 0.3)
         return true
     }
 
@@ -716,14 +749,14 @@ final class OnboardingChatFlow: ObservableObject {
 
     private func greet() async {
         let first = vm.nombre.split(separator: " ").first.map(String.init) ?? ""
-        let hello = first.isEmpty ? "Hi!" : "Hi \(first)!"
+        let hello = first.isEmpty ? String(localized: "Hi!") : String(localized: "Hi \(first)!")
         await say("\(hello) I'm Lucaku. Let's set up your daily news together. It takes about a minute.")
     }
 
     /// The opening for someone who already follows something.
     private func resumeTopics() async {
         let first = vm.nombre.split(separator: " ").first.map(String.init) ?? ""
-        let hello = first.isEmpty ? "Welcome back!" : "Welcome back, \(first)!"
+        let hello = first.isEmpty ? String(localized: "Welcome back!") : String(localized: "Welcome back, \(first)!")
         let count = vm.activeRequestCount
         let topics = count == 1 ? "1 topic" : "\(count) topics"
         await say("\(hello) You already follow \(topics).")
@@ -732,9 +765,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func askTopics() async {
-        await say("What do you want to follow? Type it, or tap the mic and say it. "
-                  + "A team, a company, a city, a person, a market, a league \u{2014} "
-                  + "anything you would want someone to keep an eye on for you.")
+        await say("What do you want to follow? Type it, or tap the mic and say it. A team, a company, a city, a person, a market, a league \u{2014} anything you would want someone to keep an eye on for you.")
         await say("Not sure? Tap Guide me and I'll walk you through it.", delay: 0.5)
         prompt = .start
     }
@@ -785,7 +816,7 @@ final class OnboardingChatFlow: ObservableObject {
         let saved = prompt
         if await addTopicAside(text, returningTo: saved) { return }
         prompt = .none
-        userSays(text)
+        userSays(raw: text)
         await say("Tap one of the options above to continue.", delay: 0.4)
         prompt = saved
     }
@@ -815,7 +846,7 @@ final class OnboardingChatFlow: ObservableObject {
     private func addTopicAside(_ text: String, returningTo saved: Prompt) async -> Bool {
         guard let token = tokenProvider(), looksLikeATopic(text) else { return false }
         prompt = .none
-        userSays(text)
+        userSays(raw: text)
         guard await vm.addRequest(text: text, token: token) else {
             await flushError()
             await reask(saved)
@@ -931,7 +962,7 @@ final class OnboardingChatFlow: ObservableObject {
         let inDetail = prompt == .detail
         let saved = prompt
         prompt = .none
-        userSays(text)
+        userSays(raw: text)
 
         let parts = splitTopics(text)
         let generic = parts.filter { Self.genericTopics.contains($0.lowercased()) }
@@ -997,7 +1028,7 @@ final class OnboardingChatFlow: ObservableObject {
         if inDetail {
             detailChipsCollapsed = true
             addedInCurrentCategory += added.count
-            await say("Added \(joined(added)) to \(currentCategory?.label ?? "your topics"). Anything else, or tap Next?")
+            await say("Added \(joined(added)) to \(currentCategory?.displayLabel ?? String(localized: "your topics")). Anything else, or tap Next?")
             prompt = .detail
             return
         }
@@ -1079,7 +1110,7 @@ final class OnboardingChatFlow: ObservableObject {
         guard prompt == .suggestions, !selectedSuggestions.isEmpty, let token = tokenProvider() else { return }
         let labels = suggestionChoices.filter { selectedSuggestions.contains($0) }
         prompt = .none
-        userSays(joined(labels))
+        userSays(raw: joined(labels))
         var added: [String] = []
         var failed: [String] = []
         for label in labels {
@@ -1134,7 +1165,7 @@ final class OnboardingChatFlow: ObservableObject {
         guard let token = tokenProvider() else { return }
         let saved = prompt
         prompt = .none
-        if let userText { userSays(userText) }
+        if let userText { userSays(raw: userText) }
         if vm.activeRequestCount < 1 {
             // Distinguish "you have not picked anything" from "you picked
             // things and none of them saved". The second used to produce the
@@ -1185,7 +1216,7 @@ final class OnboardingChatFlow: ObservableObject {
         let chosen = OnboardingCategories.all.filter { selectedCategoryIds.contains($0.id) }
         guard !chosen.isEmpty else { return }
         prompt = .none
-        userSays(chosen.map(\.label).joined(separator: ", "))
+        userSays(raw: chosen.map(\.label).joined(separator: ", "))
 
         // Only ids the backend knows are sent (it has no Lifestyle & travel).
         let known = Set(vm.interestOptions.map(\.id))
@@ -1218,7 +1249,7 @@ final class OnboardingChatFlow: ObservableObject {
         currentCategory = category
         categoryNumber += 1
         detailChoices = category.page(offset: 0)
-        await say("For \(category.label), for example: \(category.example). Tap what you want, or type your own.")
+        await say("For \(category.displayLabel), for example: \(category.example). Tap what you want, or type your own.")
         prompt = .detail
     }
 
@@ -1274,11 +1305,11 @@ final class OnboardingChatFlow: ObservableObject {
         guard prompt == .detail, let category = currentCategory, let token = tokenProvider() else { return }
         let chosen = detailChoices.filter { selectedDetails.contains($0) }
         prompt = .none
-        if !chosen.isEmpty { userSays(joined(chosen)) }
+        if !chosen.isEmpty { userSays(raw: joined(chosen)) }
         await addSelectedDetails(token: token, category: category)
         if addedInCurrentCategory == 0 {
             if await vm.addRequest(text: "Top \(category.label) stories", label: "Top \(category.label) stories", category: category.label, token: token) {
-                await say("Okay, I'll cover the top \(category.label) stories.", delay: 0.5)
+                await say("Okay, I'll cover the top \(category.displayLabel) stories.", delay: 0.5)
             } else {
                 await flushError()
             }
@@ -1293,8 +1324,8 @@ final class OnboardingChatFlow: ObservableObject {
         await addSelectedDetails(token: token, category: category)
 
         var toCover = [String]()
-        if addedInCurrentCategory == 0 { toCover.append(category.label) }
-        toCover.append(contentsOf: categoryQueue.map(\.label))
+        if addedInCurrentCategory == 0 { toCover.append(category.displayLabel) }
+        toCover.append(contentsOf: categoryQueue.map(\.displayLabel))
 
         // Each add is checked. This loop used to discard the result with
         // `_ =`, and then announce "Okay, I'll cover the top stories for
@@ -1337,7 +1368,7 @@ final class OnboardingChatFlow: ObservableObject {
         LucakuHaptics.selection()
         guard prompt == .time else { return }
         prompt = .none
-        userSays(label)
+        userSays(raw: label)
         setDeliveryTime(hour: hour, minute: minute)
         await askLength()
     }
@@ -1345,7 +1376,7 @@ final class OnboardingChatFlow: ObservableObject {
     private func timeTyped(_ text: String) async {
         if Self.parseTime(text) == nil, await addTopicAside(text, returningTo: .time) { return }
         prompt = .none
-        userSays(text)
+        userSays(raw: text)
         guard let (hour, minute) = Self.parseTime(text) else {
             await say("I didn't catch the time. Try something like 6:45 am, or tap an option.", delay: 0.4)
             prompt = .time
@@ -1363,7 +1394,7 @@ final class OnboardingChatFlow: ObservableObject {
     }
 
     private func askLength() async {
-        await say("Got it. How long should your episode be?")
+        await say("Got it. How long should your episode be at most? Some days have more news than others, so this is a ceiling, not a target.")
         prompt = .length
     }
 
@@ -1371,7 +1402,7 @@ final class OnboardingChatFlow: ObservableObject {
         LucakuHaptics.selection()
         guard prompt == .length else { return }
         prompt = .none
-        userSays(label)
+        userSays(raw: label)
         vm.maxLengthMinutes = minutes
         await askStyle()
     }
@@ -1381,7 +1412,7 @@ final class OnboardingChatFlow: ObservableObject {
         if Int(digits0).map({ !(1...60).contains($0) }) ?? true,
            await addTopicAside(text, returningTo: .length) { return }
         prompt = .none
-        userSays(text)
+        userSays(raw: text)
         let digits = text.filter(\.isNumber)
         guard let minutes = Int(digits), (1...60).contains(minutes) else {
             await say("Tap one of the options above to continue.", delay: 0.4)
@@ -1422,7 +1453,7 @@ final class OnboardingChatFlow: ObservableObject {
         LucakuHaptics.selection()
         guard prompt == .style else { return }
         prompt = .none
-        userSays(Self.styleName(style))
+        userSays(raw: Self.styleName(style))
         vm.narrationStyle = style
         await say("Last one. Which voice do you prefer?")
         prompt = .voice
@@ -1432,7 +1463,7 @@ final class OnboardingChatFlow: ObservableObject {
         LucakuHaptics.selection()
         guard prompt == .voice else { return }
         prompt = .none
-        userSays(voice.name)
+        userSays(raw: voice.name)
         selectedVoice = voice
         returnToSummary = false
         await showSummary()
@@ -1645,6 +1676,16 @@ struct OnboardingPlace {
     /// Region stays as the fallback, and Colombia as the last resort — the
     /// first market, and a better guess than a generic table for an app that
     /// ships in Spanish.
+    /// The country's name in the customer's own language -- "Estados Unidos",
+    /// not "United States", for a Spanish interface. `country` stays English
+    /// because it is also seed data.
+    var localizedCountry: String {
+        Locale.current.localizedString(forRegionCode: regionCode) ?? country
+    }
+
+    /// What to call the "local" category on screen.
+    var localCategoryLabel: String { String(localized: "\(localizedCountry) news") }
+
     static var current: OnboardingPlace {
         if let code = inferredRegionCode {
             if let match = known.first(where: { $0.regionCode == code }) { return match }
@@ -1683,7 +1724,26 @@ enum OnboardingCategories {
 
     struct Spec: Identifiable, Equatable {
         let id: String
+
+        /// The wire value. Stays English: it travels to the backend as
+        /// `category` and is matched against English names there.
         let label: String
+
+        /// What the customer reads. Looked up by the English label, so a
+        /// category with no translation shows its English name rather than
+        /// a blank or a raw key.
+        ///
+        /// "Local news" is the exception, and it is named for the country
+        /// instead. "Local" never said local to *what*: someone in Bogotá
+        /// could reasonably read it as their city, their department or the
+        /// country, and the three are different products. "Colombia news"
+        /// is unambiguous, and the app already knows the country well
+        /// enough to put a local football club in the input hint.
+        var displayLabel: String {
+            guard id == "local" else { return String(localized: String.LocalizationValue(label)) }
+            return OnboardingPlace.current.localCategoryLabel
+        }
+
         let symbol: String
         let example: String
         let topics: [String]
@@ -2274,9 +2334,9 @@ private struct StartChoices: View {
 
     var body: some View {
         WrapLayout {
-            QuickReply(title: "Guide me", symbol: "safari") { Task { await flow.guideMe() } }
+            QuickReply(title: String(localized: "Guide me"), symbol: "safari") { Task { await flow.guideMe() } }
             if flow.hasTopics {
-                QuickReply(title: "I'm done with topics", symbol: "checkmark") { Task { await flow.done(userText: "I'm done with topics") } }
+                QuickReply(title: String(localized: "I'm done with topics"), symbol: "checkmark") { Task { await flow.done(userText: "I'm done with topics") } }
             }
         }
         .padding(.leading, cardIndent)
@@ -2384,7 +2444,7 @@ private struct CategoriesCard: View {
         let count = flow.selectedCategoryIds.count
         VStack(spacing: LucakuSpacing.sp2) {
             CardBox {
-                CardTitle(title: "Main news categories", subtitle: "Pick as many as you like.")
+                CardTitle(title: String(localized: "Main news categories"), subtitle: String(localized: "Pick as many as you like."))
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(OnboardingCategories.all) { category in
                         tile(category)
@@ -2393,7 +2453,7 @@ private struct CategoriesCard: View {
             }
             ChoiceButtons {
                 PrimaryButton(
-                    title: count > 0 ? "Continue with \(count)" : "Pick at least one",
+                    title: count > 0 ? String(localized: "Continue with \(count)") : String(localized: "Pick at least one"),
                     isEnabled: count > 0
                 ) { Task { await flow.confirmCategories() } }
             }
@@ -2414,7 +2474,7 @@ private struct CategoriesCard: View {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(selected ? LucakuColor.primaryFill : LucakuColor.iconTile)
                     )
-                Text(category.label)
+                Text(category.displayLabel)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(LucakuColor.textPrimary)
                     .lineLimit(2)
@@ -2442,7 +2502,7 @@ private struct DetailCard: View {
             if !flow.detailChipsCollapsed {
                 CardBox {
                     CardTitle(
-                        title: flow.currentCategory?.label ?? "Details",
+                        title: flow.currentCategory?.displayLabel ?? String(localized: "Details"),
                         subtitle: "\(flow.categoryNumber) of \(flow.categoryTotal). Tap to add, or type your own below."
                     )
                     WrapLayout {
@@ -2498,7 +2558,7 @@ private struct LengthCard: View {
     @ObservedObject var flow: OnboardingChatFlow
 
     private let options: [(String, Int?)] = [
-        ("5 min", 5), ("10 min", 10), ("15 min", 15), ("As long as it needs", nil),
+        ("Up to 5 min", 5), ("Up to 10 min", 10), ("Up to 15 min", 15), ("As long as it needs", nil),
     ]
 
     var body: some View {
