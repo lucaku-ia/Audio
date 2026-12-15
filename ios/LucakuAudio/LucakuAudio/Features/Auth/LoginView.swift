@@ -80,7 +80,7 @@ struct LoginView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 22)
 
-                Text("A short daily audio episode about only what you follow.")
+                Text("A short daily episode and a news feed. Only what you follow.")
                     .font(.system(size: 17))
                     .lineSpacing(6)            // 17pt text on a 23pt line
                     .foregroundStyle(LucakuColor.textSecondary)

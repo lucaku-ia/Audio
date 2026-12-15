@@ -68,13 +68,13 @@
         }
       }
     },
-    "A short daily audio episode about only what you follow.": {
+    "A short daily episode and a news feed. Only what you follow.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un episodio de audio diario, corto, solo sobre lo que sigues."
+            "value": "Un episodio diario corto y un feed de noticias. Solo lo que sigues."
           }
         }
       }
