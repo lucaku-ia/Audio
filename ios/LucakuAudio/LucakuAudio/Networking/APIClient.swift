@@ -47,6 +47,25 @@ actor APIClient {
         return try await perform(request)
     }
 
+    /// POST /api/auth/forgot-password — emails a six-digit code.
+    ///
+    /// The backend answers identically whether or not the address has an
+    /// account, so there is deliberately nothing here to branch on: a success
+    /// does not mean the account exists, and the copy shown to the customer
+    /// must not imply that it does.
+    func forgotPassword(email: String) async throws -> PlainMessageResponse {
+        try await send(path: "/auth/forgot-password", method: "POST",
+                       jsonBody: ForgotPasswordRequest(email: email), token: nil)
+    }
+
+    /// POST /api/auth/reset-password — code plus the new password.
+    /// Unlike the request above, this one does report a wrong or stale code.
+    func resetPassword(email: String, code: String, newPassword: String) async throws -> PlainMessageResponse {
+        try await send(path: "/auth/reset-password", method: "POST",
+                       jsonBody: ResetPasswordRequest(email: email, code: code, new_password: newPassword),
+                       token: nil)
+    }
+
     func logout(token: String) async throws {
         _ = try await sendRaw(path: "/auth/logout", method: "POST", token: token)
     }

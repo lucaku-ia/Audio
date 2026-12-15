@@ -43,4 +43,17 @@ class Cliente(Base):
     # Incremented on logout — any JWT issued before that instantly becomes invalid
     token_version: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Password reset. The code is emailed and typed back into the app -- a
+    # link would need a web page to land on, and there is no web frontend.
+    #
+    # Stored as a hash, never in the clear: a six-digit code is a short-lived
+    # credential, and a database leak should not hand over live reset codes
+    # for every account. Hashed with the same function as passwords.
+    #
+    # reset_intentos caps guessing. Six digits is only a million combinations,
+    # so expiry alone is not a defence -- the count is what makes it one.
+    reset_code_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reset_code_expira: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reset_intentos: Mapped[int] = mapped_column(Integer, default=0)
+
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
