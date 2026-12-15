@@ -445,10 +445,19 @@ async def _derive_followed_topics(db: AsyncSession, cliente: Cliente) -> list[Fo
 async def _derive_news(db: AsyncSession, cliente: Cliente, perfil: Profile | None) -> NewsListOut:
     # No fixed offset: fetch_news_page resolves the profile's IANA zone per item
     # day (DST-aware), exactly like GET /news without tz_offset_minutes.
-    page = await fetch_news_page(db, cliente, scope="followed", limit=30)
-    if page.no_follow_match:
-        page = await fetch_news_page(db, cliente, scope="all", limit=30)
-    return page
+    # Deliberately no fallback to scope="all".
+    #
+    # This used to retry with the whole feed when nothing matched, so Home
+    # always had something to show. What it actually showed was everybody's
+    # news -- Fed rates and oil prices to someone who follows Real Madrid --
+    # under the heading "Your news". That is the product's central promise
+    # contradicting itself on the first screen after signup, and it is the one
+    # kind of filler a personal research service cannot use, because it is
+    # exactly the undifferentiated feed the product exists to replace.
+    #
+    # An empty page with no_follow_match set is the honest answer, and the app
+    # renders it as the customer's own topics with "nothing new yet today".
+    return await fetch_news_page(db, cliente, scope="followed", limit=30)
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────

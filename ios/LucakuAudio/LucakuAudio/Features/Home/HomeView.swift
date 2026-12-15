@@ -208,6 +208,7 @@ struct HomeView: View {
             deliveryClock: viewModel.deliveryClock,
             eta: debugState != nil ? debugStamp.addingTimeInterval(25 * 60) : home?.banner.eta,
             generatingSince: debugState == .generating ? debugStamp : generatingSince,
+            hasNewsBelow: !news.feed.isEmpty,
             playbackFraction: playbackFraction(home),
             playbackStatus: playbackStatus(home),
             isPlayingNow: isTodayLoaded(home?.banner) && playerViewModel.isPlaying,

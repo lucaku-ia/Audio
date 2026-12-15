@@ -132,10 +132,9 @@ protocol NewsRepository {
     /// been written in the customer's yet. Surfaced so switching to Spanish
     /// does not look like the setting did nothing.
     var servedOtherLanguage: Bool { get }
-    /// True when the last fetch found nothing on the customer's topics and
-    /// served the whole feed instead. Surfaced for the same reason as the
-    /// language fallback: an unexplained substitution reads as a broken app.
-    var showingEverything: Bool { get }
+    /// True when the server has nothing today on anything the customer
+    /// follows. An expected state, not an error.
+    var hasNothingOnFollowedTopics: Bool { get }
     func setRead(id: String, read: Bool, token: String) async throws
     func markAllRead(token: String) async throws
 }
@@ -143,7 +142,7 @@ protocol NewsRepository {
 extension NewsRepository {
     /// Sample and preview repositories never fall back.
     var servedOtherLanguage: Bool { false }
-    var showingEverything: Bool { false }
+    var hasNothingOnFollowedTopics: Bool { false }
 }
 
 extension NewsRepository {
@@ -279,15 +278,14 @@ final class NewsStore: ObservableObject {
     /// Mirrors the repository after a load: the feed is in the other language
     /// because nothing exists in the customer's yet.
     @Published private(set) var servedOtherLanguage = false
-    /// Mirrors the repository after a load: nothing matched what the customer
-    /// follows, so this is everybody's feed rather than theirs.
-    @Published private(set) var showingEverything = false
+    /// Mirrors the repository after a load: their topics were quiet today.
+    @Published private(set) var hasNothingOnFollowedTopics = false
 
     /// The customer's topics, as they wrote them ("Real Madrid", "Nvidia").
     ///
-    /// Kept alongside the inferred categories specifically so the empty case
-    /// can name them. "Nothing on Real Madrid or Nvidia yet today" proves the
-    /// product knows what was asked for; "no matches" proves nothing.
+    /// Kept alongside the inferred categories because Home shows them: the
+    /// promise is their topics, so their topics are what the screen leads
+    /// with, whether or not there is news on them today.
     @Published private(set) var followedTopicNames: [String] = []
 
     private let repository: NewsRepository
@@ -311,16 +309,22 @@ final class NewsStore: ObservableObject {
     /// first /news request so Home does not fetch page 1 twice.
     func load(token: String?, firstPage: NewsListOut? = nil) async {
         self.token = token
-        if token != nil, let live = try? await repository.stories(token: token, firstPage: firstPage), !live.isEmpty {
+        // An empty answer is a RESULT, not a failure, and the difference
+        // matters now that the generic fallback is gone. Before, a signed-in
+        // customer whose topics were quiet fell through to the sample
+        // repository and was shown demo stories as though they were real news.
+        // So only a thrown error takes the fallback path; a successful empty
+        // response is kept and rendered as the quiet-day state.
+        if token != nil, let live = try? await repository.stories(token: token, firstPage: firstPage) {
             stories = live
             isLive = true
             servedOtherLanguage = repository.servedOtherLanguage
-            showingEverything = repository.showingEverything
+            hasNothingOnFollowedTopics = repository.hasNothingOnFollowedTopics
             readIDs = Set(live.filter(\.serverRead).map(\.id))
             return
         }
-        // Offline, endpoint not deployed, or nothing on either scope: keep an
-        // already-loaded live feed, otherwise show the sample so Home never regresses.
+        // Offline or endpoint not deployed: keep an already-loaded live feed,
+        // otherwise show the sample so Home never regresses.
         guard !isLive else { return }
         if let sample = try? await fallback.stories(token: token) { stories = sample }
     }
@@ -353,6 +357,7 @@ final class NewsStore: ObservableObject {
     func unreadCount(in group: NewsDayGroup) -> Int { group.stories.filter { !isRead($0) }.count }
 
     func toggleRead(_ story: NewsStory) {
+        LucakuHaptics.tap()
         setRead(story.id, to: !readIDs.contains(story.id))
     }
 
@@ -377,6 +382,7 @@ final class NewsStore: ObservableObject {
     }
 
     func markAllRead() {
+        LucakuHaptics.tap()
         let newlyRead = feed.map(\.id).filter { !readIDs.contains($0) }
         readIDs.formUnion(newlyRead)
         persist()

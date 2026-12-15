@@ -25,22 +25,32 @@ final class APINewsRepository: NewsRepository {
     /// rather than an empty feed when nothing is written in the caller's yet.
     private(set) var servedOtherLanguage = false
 
-    /// True when the last fetch gave up on the customer's topics and asked for
-    /// the whole feed instead (`scope=all`).
+    /// True when the server has nothing today on anything the customer follows.
     ///
-    /// This used to be computed here, used to pick the scope, and thrown away.
-    /// The screen then presented everybody's news under the heading "Your
-    /// news", which is the product's central promise contradicting itself on
-    /// the first screen after signup -- and the customer had no way to tell a
-    /// quiet day from a broken app. Surfaced so the UI can say what happened.
-    private(set) var showingEverything = false
+    /// This is a real, expected state, not an error: it means the pipeline ran
+    /// and their topics were quiet. The app renders it as their own topics
+    /// with "nothing new yet today".
+    ///
+    /// It used to be the trigger for re-asking with `scope=all`, so Home
+    /// always had something to show. What it showed was everybody's news --
+    /// Fed rates and oil prices to someone following Real Madrid -- under the
+    /// heading "Your news". That is the one kind of filler this product cannot
+    /// use: the undifferentiated feed it exists to replace.
+    private(set) var hasNothingOnFollowedTopics = false
 
     func stories(token: String?, firstPage: NewsListOut?) async throws -> [NewsStory] {
         guard let token else { throw APIError.notAuthenticated }
-        // Page 1 came with GET /home (followed scope, else all): only the
-        // remaining pages are fetched. An empty page takes the normal path.
-        guard let firstPage, !firstPage.items.isEmpty else { return try await stories(token: token) }
-        let scope = firstPage.noFollowMatch ? "all" : "followed"
+        // Page 1 came with GET /home: only the remaining pages are fetched.
+        //
+        // `noFollowMatch` means the server had nothing on the customer's
+        // topics. A server that still falls back answers that with everybody's
+        // news attached, so its items are discarded here rather than trusted:
+        // the app ships on its own schedule and older deployments exist. The
+        // empty path below then reports the quiet day honestly.
+        guard let firstPage, !firstPage.items.isEmpty, !firstPage.noFollowMatch else {
+            return try await stories(token: token)
+        }
+        let scope = "followed"
         var all = firstPage.items
         var cursor = firstPage.nextCursor
         var page = 1
@@ -51,21 +61,17 @@ final class APINewsRepository: NewsRepository {
             page += 1
         }
         lastScope = scope
-        showingEverything = scope == "all"
+        hasNothingOnFollowedTopics = all.isEmpty
         servedOtherLanguage = firstPage.languageFallback ?? false
         return all.map { Self.story(from: $0) }
     }
 
     func stories(token: String?) async throws -> [NewsStory] {
         guard let token else { throw APIError.notAuthenticated }
-        var scope = "followed"
-        var items = try await fetchAll(scope: scope, token: token)
-        if items.items.isEmpty && items.noFollowMatch {
-            scope = "all"
-            items = try await fetchAll(scope: scope, token: token)
-        }
+        let scope = "followed"
+        let items = try await fetchAll(scope: scope, token: token)
         lastScope = scope
-        showingEverything = scope == "all"
+        hasNothingOnFollowedTopics = items.items.isEmpty
         servedOtherLanguage = items.languageFallback
         return items.items.map { Self.story(from: $0) }
     }

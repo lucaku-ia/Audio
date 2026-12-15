@@ -42,6 +42,7 @@
 		D1E2C3B4A5968778695A4B03 /* FeedbackChips.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E2C3B4A5968778695A4B04 /* FeedbackChips.swift */; };
 		D1E2C3B4A5968778695A4B05 /* FeedbackSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E2C3B4A5968778695A4B06 /* FeedbackSheet.swift */; };
 		F14D1BBCA30D4B7BA491898D /* LucakuRadius.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D80DD700C864880AEB0361E /* LucakuRadius.swift */; };
+		3C9A5E11D47F4A2B8E1C7D30 /* LucakuHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C9A5E12D47F4A2B8E1C7D30 /* LucakuHaptics.swift */; };
 		DFC60E9C334F4DAFA8FB98D5 /* AppearancePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77B6076273BC4EDCB055DB29 /* AppearancePreference.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* StatusBarFade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* StatusBarFade.swift */; };
 		943AA3027AA5426092F88D20 /* LucakuMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB3515470E346799F409EC5 /* LucakuMotion.swift */; };
@@ -113,6 +114,7 @@
 		D1E2C3B4A5968778695A4B04 /* FeedbackChips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackChips.swift; sourceTree = "<group>"; };
 		D1E2C3B4A5968778695A4B06 /* FeedbackSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackSheet.swift; sourceTree = "<group>"; };
 		4D80DD700C864880AEB0361E /* LucakuRadius.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LucakuRadius.swift; sourceTree = "<group>"; };
+		3C9A5E12D47F4A2B8E1C7D30 /* LucakuHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LucakuHaptics.swift; sourceTree = "<group>"; };
 		77B6076273BC4EDCB055DB29 /* AppearancePreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearancePreference.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5D /* StatusBarFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarFade.swift; sourceTree = "<group>"; };
 		FBB3515470E346799F409EC5 /* LucakuMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LucakuMotion.swift; sourceTree = "<group>"; };
@@ -358,6 +360,7 @@
 				5BE9E131A7C5404697A8AF15 /* LucakuSpacing.swift */,
 				D1E2C3B4A5968778695A4B02 /* FlowLayout.swift */,
 				4D80DD700C864880AEB0361E /* LucakuRadius.swift */,
+				3C9A5E12D47F4A2B8E1C7D30 /* LucakuHaptics.swift */,
 				77B6076273BC4EDCB055DB29 /* AppearancePreference.swift */,
 				A1B2C3D4E5F60718293A4B5D /* StatusBarFade.swift */,
 				FBB3515470E346799F409EC5 /* LucakuMotion.swift */,
@@ -502,6 +505,7 @@
 				D1E2C3B4A5968778695A4B03 /* FeedbackChips.swift in Sources */,
 				D1E2C3B4A5968778695A4B05 /* FeedbackSheet.swift in Sources */,
 				F14D1BBCA30D4B7BA491898D /* LucakuRadius.swift in Sources */,
+				3C9A5E11D47F4A2B8E1C7D30 /* LucakuHaptics.swift in Sources */,
 				DFC60E9C334F4DAFA8FB98D5 /* AppearancePreference.swift in Sources */,
 				A1B2C3D4E5F60718293A4B5C /* StatusBarFade.swift in Sources */,
 				943AA3027AA5426092F88D20 /* LucakuMotion.swift in Sources */,
