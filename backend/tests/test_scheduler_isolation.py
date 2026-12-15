@@ -22,23 +22,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.db import session as db_session_module
 from app.models.profile import Profile
 from app.services import scheduler
 from tests.news_helpers import make_customer
-
-
-@pytest.fixture(autouse=True)
-async def _fresh_app_engine():
-    """
-    `_tick` opens its own session from the app's global engine, not the
-    test's. That engine pools asyncpg connections, and each test runs in a
-    new event loop, so a connection opened by the previous test is bound to
-    a loop that is now closed. Dispose around every test in this file.
-    """
-    await db_session_module.engine.dispose()
-    yield
-    await db_session_module.engine.dispose()
 
 
 async def _due_customer(db, *, tz: str = "UTC"):

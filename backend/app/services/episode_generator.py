@@ -199,7 +199,9 @@ FROM ai_calls WHERE ...` scoped by customer_id/purpose/timestamp, which
 would be a lossy heuristic if a customer has two jobs running concurrently
 or two stages complete in the same wall-clock second.
 """
+import asyncio
 import logging
+import os
 import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -213,6 +215,7 @@ from app.api.routes.requests import active_for_generation
 from app.core.config import settings
 from app.core.i18n import language_for
 from app.core.voices import resolve_voice
+from app.db.session import AsyncSessionLocal
 from app.models.cliente import AuthProvider, Cliente
 from app.models.episode import Block, Episode, EpisodePath
 from app.models.generation_job import GenerationJob, InventoryItem, JobStatus
@@ -220,6 +223,14 @@ from app.models.profile import Profile
 from app.models.request import CreatedFrom, Request, RequestKind, RequestStatus, RequestVersion, VersionStatus
 from app.services import ai_platform, capsules, told_log
 from app.services.events import emitir
+
+# How many topics are researched at once. Each slot holds one model call and
+# one database session, so this trades episode latency against provider rate
+# limits and the connection pool (DB_POOL_SIZE defaults to 20, so there is
+# ample headroom at this value). Four is deliberately conservative: it is a
+# 4x cut in the stage that dominates episode time, without turning one
+# listener's episode into a burst that would rate-limit everyone else's.
+RESEARCH_CONCURRENCY = int(os.getenv("RESEARCH_CONCURRENCY", "4"))
 
 logger = logging.getLogger(__name__)
 
@@ -943,25 +954,91 @@ async def run_generation(
         # writing below so the expensive half is cacheable/shareable per topic
         # while the cheap half stays per-listener — see
         # ai_platform.research_topic's docstring for the full reasoning.
-        researched: list[dict] = []
-        research_cost = 0.0
+        #
+        # Run concurrently, because this is the long pole of the whole
+        # pipeline: one web-search model call per topic, and a listener with
+        # sixteen topics waited for sixteen of them end to end. The work is
+        # embarrassingly parallel -- each topic's research is independent of
+        # every other one's by construction, since it is customer-neutral.
+        #
+        # Two constraints shape how:
+        #
+        #   An AsyncSession is not safe for concurrent use, and research_topic
+        #   does real database work (prompt lookup, findings-cache read and
+        #   write, AI-call logging, event emission). So each task gets its own
+        #   session from AsyncSessionLocal rather than sharing `db`. Sessions
+        #   are cheap; a corrupted one is not.
+        #
+        #   Nothing may touch an ORM object owned by `db` inside a task. The
+        #   per-request values are therefore read out into plain locals in the
+        #   sequential pass below, before any task starts, so a lazy load can
+        #   never fire on the shared session from inside a coroutine.
+        #
+        # _promote_pending_version writes through `db` and so also stays in the
+        # sequential pass. Failure semantics are unchanged: the first research
+        # error still fails the whole generation, but the other tasks are
+        # awaited first so no session is left open behind them.
+        pendientes: list[dict] = []
         for req_out in all_requests:
             req = req_by_id.get(req_out.id)
             if not req:
                 continue
             await _promote_pending_version(db, req)  # "applies from next generation" — this run is that next one
             structured = req.structured or {}
-            findings = await ai_platform.research_topic(
-                db,
-                raw_text=req.raw_text,
-                topic=structured.get("topic", req.raw_text[:60]),
-                scope=structured.get("scope", ""),
-                geography=structured.get("geography"),
-                customer_id=cliente.id,
-                request_id=req.id,
-            )
-            researched.append({"request": req, "structured": structured, "findings": findings})
-            research_cost += findings.cost
+            pendientes.append({
+                "request": req,
+                "structured": structured,
+                # Plain values, read on this session, never inside a task.
+                "raw_text": req.raw_text,
+                "topic": structured.get("topic", req.raw_text[:60]),
+                "scope": structured.get("scope", ""),
+                "geography": structured.get("geography"),
+                "request_id": req.id,
+            })
+
+        limite = asyncio.Semaphore(RESEARCH_CONCURRENCY)
+
+        async def _investigar(pendiente: dict):
+            async with limite:
+                # Its own session, its own connection, its own transaction.
+                async with AsyncSessionLocal() as propia:
+                    findings = await ai_platform.research_topic(
+                        propia,
+                        raw_text=pendiente["raw_text"],
+                        topic=pendiente["topic"],
+                        scope=pendiente["scope"],
+                        geography=pendiente["geography"],
+                        customer_id=cliente.id,
+                        request_id=pendiente["request_id"],
+                    )
+                    # Commit explicitly. research_topic and everything under it
+                    # (findings_store.store, emitir, the AICall rows) only ever
+                    # flush -- committing is the caller's job, and with the
+                    # shared `db` it happened later in run_generation. On this
+                    # session, closing without committing would roll all of it
+                    # back: the findings cache would silently stop being
+                    # written, which is the one mechanism that keeps research
+                    # cost from scaling linearly with customers.
+                    #
+                    # Committing per topic also makes paid research durable
+                    # even if a later stage of this episode fails. The money is
+                    # already spent; the cache entry should survive it.
+                    await propia.commit()
+                    return findings
+
+        # gather preserves input order, which the episode's block order depends on.
+        resultados = await asyncio.gather(
+            *(_investigar(p) for p in pendientes), return_exceptions=True
+        )
+        for resultado in resultados:
+            if isinstance(resultado, BaseException):
+                raise resultado
+
+        researched: list[dict] = [
+            {"request": p["request"], "structured": p["structured"], "findings": f}
+            for p, f in zip(pendientes, resultados)
+        ]
+        research_cost = sum(f.cost for f in resultados)
 
         research_latency_ms = int((time.monotonic() - research_start) * 1000)
         job.stages = [*job.stages, {"stage": "research", "latency_ms": research_latency_ms, "cost": research_cost}]

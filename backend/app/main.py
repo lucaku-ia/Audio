@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import settings
+from app.core.config import settings, validar_secret_key
 from app.core.errors import CodedHTTPException
 from app.core.i18n import DEFAULT_LANGUAGE, language_from_accept_header, msg
 from app.db.session import engine, Base, AsyncSessionLocal
@@ -36,6 +36,10 @@ from app.services.scheduler import scheduler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # First, before a single connection or request: refuse to come up on the
+    # public placeholder signing key. See config.validar_secret_key.
+    validar_secret_key()
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     await ejecutar_migraciones(engine)
