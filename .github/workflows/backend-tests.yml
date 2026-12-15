@@ -4,13 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches: ["main"]
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend-tests.yml"
+  # Deliberately unfiltered. These tests are a REQUIRED status check on main,
+  # and a required check that never reports blocks a pull request forever --
+  # which is exactly what a `paths: backend/**` filter does to an iOS-only or
+  # docs-only change. The suite takes ~20s, so running it on everything costs
+  # far less than the class of bug the filter creates.
   pull_request:
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend-tests.yml"
 
 permissions:
   contents: read
