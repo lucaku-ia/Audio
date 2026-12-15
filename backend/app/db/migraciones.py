@@ -42,6 +42,9 @@ logger = logging.getLogger(__name__)
 # (table, column, SQL type + default)
 COLUMNAS_ESPERADAS: list[tuple[str, str, str]] = [
     ("clientes", "intentos_fallidos", "INTEGER DEFAULT 0"),
+    ("clientes", "reset_code_hash", "VARCHAR(255)"),
+    ("clientes", "reset_code_expira", "TIMESTAMPTZ"),
+    ("clientes", "reset_intentos", "INTEGER DEFAULT 0"),
     ("clientes", "bloqueado_hasta", "TIMESTAMPTZ"),
     ("clientes", "token_version", "INTEGER DEFAULT 0"),
     ("blocks", "word_timestamps", "JSON"),

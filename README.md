@@ -467,6 +467,86 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive API docs at `http://localhost:8000/docs` once running.
 
+## Email, and password reset (2026-12-15)
+
+Until this, the product had no email of any kind and no way to recover an
+account. Anyone who forgot their password was locked out permanently.
+
+Worse, the app lied about it. `LoginView`'s "Forgot password?" button set
+`notice = "Reset link sent to \(email)"` and called nothing at all -- no
+request, no email, no endpoint, nothing anywhere in the backend. Every person
+who tapped it was told their reset was on the way and then waited for an email
+that was never going to exist.
+
+### A code, not a link
+
+The reset sends a **six-digit code typed back into the app**, not a link. A
+link needs a web page to land on and there is no web frontend; universal links
+into the app would be nicer and need an Apple Developer Program membership and
+an associated domain, neither of which exists yet.
+
+### Provider
+
+Resend, chosen for an HTTP API needing no SDK (httpx was already a dependency)
+and a free tier that covers this stage. `app/services/email.py` is the whole
+integration: two messages, no templating engine, no queue.
+
+**Unconfigured is a supported state.** With no `RESEND_API_KEY`, `send()` logs
+what it would have sent and reports failure; every caller treats that as
+non-fatal, so a provider outage can never cost somebody their signup. This is
+the state in production right now.
+
+**To actually deliver mail, two things are still needed, both human:** a Resend
+account with `lucaku.com` verified (DNS records), and `RESEND_API_KEY` plus
+`EMAIL_FROM` set on the Audio service. Until the domain is verified the default
+sender is `onboarding@resend.dev`, which Resend only delivers to the account
+owner's own address -- enough to test the flow, not enough to serve customers.
+
+### Security properties, and why each one is there
+
+- **The request endpoint never reveals whether an address has an account.**
+  Identical response for a real account, an unknown address, and a
+  Google/Apple account with no password. Otherwise the login form doubles as a
+  way to ask "does this person use Lucaku?". The cost is that a typo'd address
+  looks like success, which is why the copy says "If that email has an
+  account". (Signup *does* leak existence, deliberately, per the Login PRD --
+  that is a different trade and does not license leaking it here.)
+- **The code is stored hashed**, with the same function as passwords. A
+  database leak must not hand over live reset codes for every account.
+- **Guesses are capped at 5, then the code is burned.** Six digits is a million
+  combinations, so a 15-minute expiry alone is not a defence.
+- **Resetting bumps `token_version`, signing out every existing session.** The
+  reason this matters beyond tidiness: someone resetting may be doing it
+  *because* another party has their old password, and access tokens last 30
+  days -- so a surviving session would outlive the lock change by a month.
+- **A reset also clears a login lockout**, so somebody locked out guessing
+  their own forgotten password is not still locked out after proving they own
+  the mailbox.
+- **A social account cannot be converted into a password account** by this
+  route, which would otherwise bypass the provider entirely.
+- Requesting a new code invalidates the previous one; a used code cannot be
+  reused. Both asserted.
+
+`tests/test_password_reset.py` covers all of the above (11 tests). The flow was
+additionally smoke-tested over real HTTP against a local server -- the direct
+handler calls in the tests bypass FastAPI's request validation, so the 422s on
+a five-digit code and a short password are only proven that way. Full round
+trip verified: old password works, reset with the emailed code, old password
+now 401, new password 200, code reuse 400.
+
+### A finding from that smoke test: INFO logs go nowhere
+
+The "email is not configured" diagnostic was originally `logger.info` and never
+appeared. **This app configures no logging at all** -- no `basicConfig`, no
+`dictConfig`, nothing -- so the root logger sits at WARNING and *every*
+`logger.info` in the entire codebase is discarded. That is why production logs
+have only ever shown errors.
+
+That one line is now `logger.warning`, since in a deployed environment it means
+password resets are silently not working. The broader gap is untouched and
+worth a deliberate pass: there is useful INFO-level instrumentation throughout
+the services layer that nobody has ever been able to read.
+
 ## Infrastructure assessment and hardening (2026-12-15)
 
 A full review of what production actually is, prompted by the founder asking

@@ -23,6 +23,10 @@ struct LoginView: View {
     @State private var invalidFields: Set<Field> = []
     @State private var errorMessage: String?
     @State private var notice: String?
+    @State private var showingReset = false
+    /// Captured when the reset is requested so the sheet is not re-rendered by
+    /// every later keystroke in the email field.
+    @State private var resetEmail = ""
 
     @FocusState private var focusedField: Field?
 
@@ -158,6 +162,17 @@ struct LoginView: View {
         .background(LucakuColor.bg.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
         .statusBarFade()
+        .sheet(isPresented: $showingReset) {
+            PasswordResetView(email: resetEmail) { nuevaPassword in
+                // Every session was just invalidated server-side, so signing in
+                // again is required rather than optional. Prefill what they
+                // just chose instead of making them type it twice.
+                password = nuevaPassword
+                mode = .login
+                notice = "Password changed. Sign in with the new one."
+                focusedField = .password
+            }
+        }
     }
 
     /// Elliptical glow centred on the top edge: radii 1.2 x width by 0.9 x 340pt,
@@ -401,17 +416,42 @@ struct LoginView: View {
         .buttonStyle(.plain)
     }
 
+    /// Ask the backend to email a six-digit code, then open the screen that
+    /// takes it.
+    ///
+    /// This used to set `notice = "Reset link sent to \(email)"` and call
+    /// nothing at all -- no request, no email, no reset existed anywhere in
+    /// the product. Anyone who tapped it was told their reset was on the way
+    /// and then waited for an email that was never going to arrive.
+    ///
+    /// The request deliberately cannot fail in a way the customer sees: the
+    /// endpoint answers identically whether or not the address has an account,
+    /// so there is nothing here to branch on, and a network error still opens
+    /// the next screen -- where "Send a new code" can retry -- rather than
+    /// stranding someone on a dead button.
     private func forgotPassword() {
         invalidFields = []
         errorMessage = nil
-        if email.trimmingCharacters(in: .whitespaces).isEmpty {
+        notice = nil
+
+        let trimmed = email.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else {
             notice = "Enter your email first, then tap Forgot password."
             focusedField = .email
-        } else {
-            notice = "Reset link sent to \(email)"
-        }
-        if let notice {
             UIAccessibility.post(notification: .announcement, argument: notice)
+            return
+        }
+
+        resetEmail = trimmed
+        isLoading = true
+        Task {
+            _ = try? await APIClient.shared.forgotPassword(email: trimmed)
+            isLoading = false
+            showingReset = true
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: "If that email has an account, a code is on its way."
+            )
         }
     }
 

@@ -42,3 +42,25 @@ struct MeResponse: Decodable {
         case onboardingComplete = "onboarding_complete"
     }
 }
+
+/// POST /api/auth/forgot-password
+struct ForgotPasswordRequest: Encodable {
+    let email: String
+}
+
+/// POST /api/auth/reset-password
+///
+/// `new_password` keeps the wire name: the backend's schema is snake_case and
+/// this type is encoded with the default key strategy.
+struct ResetPasswordRequest: Encodable {
+    let email: String
+    let code: String
+    let new_password: String
+}
+
+/// Both reset endpoints answer with a single human-readable sentence, written
+/// by the backend so the "we won't say whether the account exists" wording
+/// lives in exactly one place rather than being re-invented per client.
+struct PlainMessageResponse: Decodable {
+    let message: String
+}
