@@ -492,10 +492,42 @@ point-in-time recovery on Postgres (continuous WAL archiving to a bucket, so
 recovery is to the second rather than to last night). Backups are billed as
 incremental storage and do *not* consume the 50 GB the volume has for data.
 
-**The healthcheck was never wired up.** `/health` existed and worked, but
-Railway was not configured to poll it, so a broken deploy went live unverified
-and a wedged container was never restarted. Now `healthcheckPath: /health`,
-120s timeout, `restartPolicyType: ON_FAILURE` with 10 retries.
+**The healthcheck is deliberately still NOT configured, and that is the
+correction to an outage this caused.** `/health` exists and answers 200, and
+Railway is not told to poll it. Configuring it looked like free safety and was
+not: it took production down for six minutes on 2026-12-15 (16:51-16:57 UTC).
+
+The reasoning that was wrong, recorded because it is seductive: "Railway polls
+/health, and if the new deploy does not answer, the previous version keeps
+serving." That is true for a stateless service. **It is false for a service with
+a volume.** The audio volume at `/data/media` can be mounted by exactly one
+container, so Railway must stop the old container before the new one can start.
+There is no old container left to fall back to. A failing healthcheck therefore
+does not protect the deploy -- it converts a deploy that would have worked into
+an outage, which is precisely what happened: the new container logged
+`Application startup complete` and `Uvicorn running on http://0.0.0.0:8000`,
+then all six healthcheck probes reported "service unavailable", the deploy was
+marked FAILED, and the service served 502 until the healthcheck was removed and
+the same commit redeployed.
+
+Why the probes failed was never established. Railway's docs name the healthcheck
+hostname as a known cause of exactly that error string, but the app runs no
+TrustedHostMiddleware, so that was not confirmed. It is unresolved, and it must
+be reproduced somewhere other than production before this is attempted again.
+
+What would make it safe: `overlapSeconds` so the old container outlives the
+probe, or a second (volume-free) replica, or simply not using a healthcheck on
+a volume-backed single-replica service -- which is the state today. Note also
+that `restartPolicyType: ON_FAILURE` with 10 retries, set in the same pass, is
+still in place and is unrelated to this: it restarts a crashed container and
+cannot cause an outage.
+
+The one real benefit claimed for the healthcheck -- that it would catch a
+SECRET_KEY boot-loop and keep the previous version serving -- is therefore also
+false here, for the same reason. On this service a fail-closed boot error means
+downtime, not a safe rollback. That is still the right trade (downtime is loud,
+forgeable tokens are silent), but it should be understood as the actual
+behaviour.
 
 **`SECRET_KEY` failed open.** It fell back to `"change_this_in_production"` --
 a value in this public repo -- so a deployed environment missing the variable
