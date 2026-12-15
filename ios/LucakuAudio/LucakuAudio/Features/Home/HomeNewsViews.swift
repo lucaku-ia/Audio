@@ -28,23 +28,29 @@ struct NewsSectionView: View {
             } header: {
                 header
             }
-            if store.showingEverything {
-                NewsFallbackNote(topics: store.followedTopicNames)
-                    .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
-                                              bottom: LucakuSpacing.sp3, trailing: LucakuSpacing.sp4))
-                    .listRowBackground(LucakuColor.bg)
-                    .listRowSeparator(.hidden)
-            }
             ForEach(store.groups) { group in
                 NewsDaySection(group: group, store: store)
             }
+        } else if store.isLive {
+            // Their topics were quiet today. Show the topics anyway -- that is
+            // the promise, and it is the whole point of this screen.
+            Section {
+                EmptyView()
+            } header: {
+                header
+            }
+            NewsQuietDay(topics: store.followedTopicNames)
+                .listRowInsets(EdgeInsets(top: 0, leading: LucakuSpacing.sp4,
+                                          bottom: LucakuSpacing.sp3, trailing: LucakuSpacing.sp4))
+                .listRowBackground(LucakuColor.bg)
+                .listRowSeparator(.hidden)
         }
     }
 
     private var header: some View {
         HStack(alignment: .bottom, spacing: LucakuSpacing.sp3) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(store.showingEverything ? "Today's news" : "Your news")
+                Text("Your news")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(LucakuColor.textPrimary)
                     .textCase(nil)
@@ -86,74 +92,71 @@ struct NewsSectionView: View {
         if store.servedOtherLanguage {
             return "\(lead) · shown in English until your topics are written in Spanish"
         }
-        if store.showingEverything {
-            return "\(lead) · not matched to your topics"
+        if store.feed.isEmpty {
+            return store.followedTopicNames.isEmpty
+                ? "Add a topic and this fills up"
+                : "Watching \(store.followedTopicNames.count) topic\(store.followedTopicNames.count == 1 ? "" : "s")"
         }
         return "\(lead) · swipe either way to mark read"
     }
 }
 
-// MARK: - The fallback note
+// MARK: - The quiet day
 
-/// Shown when the feed is everybody's rather than the customer's.
+/// Shown when the customer's topics produced nothing today.
 ///
-/// The backend answers `no_follow_match` and the app quietly re-asks for
-/// `scope=all`, which is the right engineering call -- an empty Home on day
-/// one would be worse. What was wrong is that the swap was silent: the
-/// heading still read "Your news" over stories picked for nobody in
-/// particular, so the product's whole proposition was contradicted on the
-/// first screen after signup, and a thin day looked identical to a broken
-/// app.
+/// Home used to fill this gap by re-asking for the whole feed, so someone
+/// following Real Madrid got Fed rates and oil prices under the heading "Your
+/// news". That is the one filler a personal research service cannot use: the
+/// undifferentiated feed it exists to replace. The fallback is gone from both
+/// the app and the server, and this is what stands in its place.
 ///
-/// It names the actual topics rather than saying "your topics", because
-/// naming them is the proof the customer is looking for: the product did
-/// understand what they asked for, there simply is nothing on it yet.
-struct NewsFallbackNote: View {
+/// It leads with the topics themselves rather than the absence. Seeing their
+/// own words listed back is the proof that the product understood them; "no
+/// news" alone is indistinguishable from a broken app.
+struct NewsQuietDay: View {
     let topics: [String]
 
     var body: some View {
-        HStack(alignment: .top, spacing: LucakuSpacing.sp3) {
-            Image(systemName: "sparkle.magnifyingglass")
-                .font(.system(size: 15))
-                .foregroundStyle(LucakuColor.textSecondary)
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(headline)
-                    .font(.system(size: 14, weight: .semibold))
+        VStack(alignment: .leading, spacing: LucakuSpacing.sp3) {
+            if topics.isEmpty {
+                Text("You are not following anything yet.")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(LucakuColor.textPrimary)
-                Text("Here is what else is moving today.")
+                Text("Add a topic and your news starts arriving here.")
                     .font(LucakuTypography.footnote)
                     .foregroundStyle(LucakuColor.textSecondary)
+            } else {
+                FlowLayout(spacing: 8) {
+                    ForEach(topics, id: \.self) { topic in
+                        Text(topic)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(LucakuColor.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                Capsule().fill(LucakuColor.accentTint)
+                            )
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nothing new on these yet today.")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(LucakuColor.textPrimary)
+                    Text("We keep looking through the day, and your episode covers whatever lands.")
+                        .font(LucakuTypography.footnote)
+                        .foregroundStyle(LucakuColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(LucakuSpacing.sp4)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: LucakuRadius.card, style: .continuous)
                 .fill(LucakuColor.surface)
         )
         .accessibilityElement(children: .combine)
-    }
-
-    private var headline: String {
-        guard !topics.isEmpty else { return "Nothing on your topics yet today." }
-        return "Nothing on \(NewsFallbackNote.phrase(topics)) yet today."
-    }
-
-    /// "Real Madrid", "Real Madrid or Nvidia", "Real Madrid, Nvidia or
-    /// Colombian economy", then "Real Madrid, Nvidia or 3 more" -- a header is
-    /// not the place to list sixteen topics.
-    static func phrase(_ topics: [String]) -> String {
-        switch topics.count {
-        case 0: return ""
-        case 1: return topics[0]
-        case 2: return "\(topics[0]) or \(topics[1])"
-        case 3: return "\(topics[0]), \(topics[1]) or \(topics[2])"
-        default:
-            return "\(topics[0]), \(topics[1]) or \(topics.count - 2) more"
-        }
     }
 }
 

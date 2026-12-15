@@ -228,15 +228,26 @@ async def test_home_news_day_matches_news_across_a_dst_change(full_db_session, f
 
 
 @pytest.mark.asyncio
-async def test_home_falls_back_to_all_exactly_like_news_scope_all(full_db_session, frozen_window):
+async def test_home_matches_news_followed_scope_and_never_falls_back(full_db_session, frozen_window):
+    """Home's news block is GET /news?scope=followed, with no fallback.
+
+    Replaces test_home_falls_back_to_all_exactly_like_news_scope_all. Home
+    used to mirror scope="all" when nothing matched, so a Gardening follower
+    got "Rates". The point of the product is that it does not do that, so
+    Home now mirrors scope="followed" whether or not that list is empty.
+    """
     db = full_db_session
     me = await _follower(db, topic="Gardening", tz="America/Bogota")
     db.add(_item("Rates", _I2, topic_key="fed", category="markets"))
     await db.commit()
 
     out = await home.home(cliente=me, db=db)
-    assert (await _news_page(db, me)).items == [] and (await _news_page(db, me)).no_follow_match is True
-    assert out.news.model_dump() == (await _news_page(db, me, scope="all")).model_dump()
+    followed = await _news_page(db, me)
+    assert followed.items == [] and followed.no_follow_match is True
+    assert out.news.model_dump() == followed.model_dump()
+    # The unmatched item exists and is reachable on scope="all" -- Home just
+    # does not serve it.
+    assert [i.title for i in (await _news_page(db, me, scope="all")).items] == ["Rates"]
 
 
 # ---------------------------------------------------------------------------

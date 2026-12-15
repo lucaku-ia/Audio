@@ -73,13 +73,24 @@ async def test_home_returns_extras_with_constant_query_count(full_db_session):
 
 
 @pytest.mark.asyncio
-async def test_home_news_falls_back_to_all_and_is_backward_compatible(full_db_session):
+async def test_home_news_never_serves_unmatched_items(full_db_session):
+    """Home must not fill a quiet day with news the customer did not ask for.
+
+    This replaces test_home_news_falls_back_to_all_...: Home used to retry
+    with scope="all" so the screen always had something on it, which meant
+    someone following Gardening was shown "Rates" under the heading "Your
+    news". That is the undifferentiated feed the product exists to replace,
+    so the fallback was removed. An empty list with no_follow_match set is
+    now the correct answer, and the app renders it as their own topics with
+    "nothing new yet today".
+    """
     db = full_db_session
     me = await make_customer(db, topic="Gardening", raw_text="gardening tips")
     db.add(_news(topic_key="fed", category="markets", title="Rates"))
     await db.commit()
     out = await home.home(cliente=me, db=db)
-    assert [i.title for i in out.news.items] == ["Rates"]
+    assert out.news.items == []
+    assert out.news.no_follow_match is True
     assert out.next_delivery is None
     assert out.banner.state and out.recent == [] and out.shared_inventory == []
 

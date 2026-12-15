@@ -119,6 +119,11 @@ struct HomeTopCard: View {
     var eta: Date?
     /// Set while a generation started from this device is running.
     var generatingSince: Date?
+    /// False when the news list below is empty, so the card stops promising
+    /// news that is not there. Home's quiet-day state sits directly under this
+    /// card, and "your news below is already up to date" read as a
+    /// contradiction next to "nothing new on these yet today".
+    var hasNewsBelow = true
     var playbackFraction: Double = 0
     var playbackStatus: String = ""
     var isPlayingNow = false
@@ -281,16 +286,19 @@ struct HomeTopCard: View {
     }
 
     private var makingSubtitle: String {
+        // Only mention the news list when there is one.
+        let newsTail = hasNewsBelow ? " Your news below is already up to date." : ""
         switch state {
         case .generating:
-            return "Researching and voicing \(topicsPhrase), about a minute or two. Read your news below while you wait."
+            let wait = hasNewsBelow ? " Read your news below while you wait." : ""
+            return "Researching and voicing \(topicsPhrase), about a minute or two.\(wait)"
         case .late:
-            return "It's taking a little longer than usual. Your news below is already up to date."
+            return "It's taking a little longer than usual.\(newsTail)"
         case .notStarted:
             return "Lucaku researches \(topicsPhrase) and records them for you. Hear it now instead of waiting for tomorrow morning."
         default:
-            if let eta { return "Ready around \(HomeFormat.shortTime(eta)). Your news below is already up to date." }
-            return "Ready in a few minutes. Your news below is already up to date."
+            if let eta { return "Ready around \(HomeFormat.shortTime(eta)).\(newsTail)" }
+            return "Ready in a few minutes.\(newsTail)"
         }
     }
 
@@ -356,7 +364,8 @@ struct HomeTopCard: View {
             Text("You're caught up.")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(LucakuColor.textPrimary)
-            Text("Nothing new for your episode today. Your next one arrives tomorrow at \(deliveryClock). Your news below is still fresh.")
+            Text("Nothing new for your episode today. Your next one arrives tomorrow at \(deliveryClock)."
+                 + (hasNewsBelow ? " Your news below is still fresh." : ""))
                 .font(LucakuTypography.subhead)
                 .foregroundStyle(LucakuColor.textSecondary)
                 .lineLimit(2)
