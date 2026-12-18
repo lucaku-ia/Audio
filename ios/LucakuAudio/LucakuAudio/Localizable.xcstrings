@@ -79,6 +79,28 @@
         }
       }
     },
+    "AI": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA"
+          }
+        }
+      }
+    },
+    "AI startups": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startups de IA"
+          }
+        }
+      }
+    },
     "Add %lld selected": {
       "extractionState": "manual",
       "localizations": {
@@ -156,17 +178,6 @@
         }
       }
     },
-    "Added %@ to %@. Anything else, or tap Next?": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agregué %@ a %@. ¿Algo más, o tocas Siguiente?"
-          }
-        }
-      }
-    },
     "Added %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -178,6 +189,17 @@
         }
       }
     },
+    "Added %@. Anything else in %@? Write it. If not, tap Next.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregado: %@. ¿Algo más de %@? Escríbelo. Si no, toca Siguiente."
+          }
+        }
+      }
+    },
     "Added %@. Here are a few more, or tap I'm done.": {
       "extractionState": "manual",
       "localizations": {
@@ -185,6 +207,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Agregué %@. Aquí tienes algunos más, o toca Listo."
+          }
+        }
+      }
+    },
+    "Africa": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "África"
           }
         }
       }
@@ -255,6 +288,28 @@
         }
       }
     },
+    "Astronomy": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Astronomía"
+          }
+        }
+      }
+    },
+    "BCRA rates": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasas del BCRA"
+          }
+        }
+      }
+    },
     "Back 15 seconds": {
       "extractionState": "manual",
       "localizations": {
@@ -273,6 +328,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Volver a %@"
+          }
+        }
+      }
+    },
+    "Banco de la República rates": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasas del Banco de la República"
+          }
+        }
+      }
+    },
+    "Banxico rates": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasas de Banxico"
           }
         }
       }
@@ -299,6 +376,39 @@
         }
       }
     },
+    "Biology": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biología"
+          }
+        }
+      }
+    },
+    "Books": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libros"
+          }
+        }
+      }
+    },
+    "Brazil": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brasil"
+          }
+        }
+      }
+    },
     "By creating an account you agree to the Terms and Privacy Policy. Your topics are never sold or shared.": {
       "extractionState": "manual",
       "localizations": {
@@ -310,6 +420,17 @@
         }
       }
     },
+    "Canada": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canadá"
+          }
+        }
+      }
+    },
     "Cancel": {
       "extractionState": "manual",
       "localizations": {
@@ -317,6 +438,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancelar"
+          }
+        }
+      }
+    },
+    "Cancer research": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Investigación del cáncer"
+          }
+        }
+      }
+    },
+    "Cars": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carros"
+          }
+        }
+      }
+    },
+    "Catalonia": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cataluña"
+          }
+        }
+      }
+    },
+    "Champions League": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la Champions"
           }
         }
       }
@@ -376,6 +541,17 @@
         }
       }
     },
+    "Cities to visit": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciudades para visitar"
+          }
+        }
+      }
+    },
     "Climate & environment": {
       "extractionState": "manual",
       "localizations": {
@@ -387,6 +563,17 @@
         }
       }
     },
+    "Climate change": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio climático"
+          }
+        }
+      }
+    },
     "Close": {
       "extractionState": "manual",
       "localizations": {
@@ -394,6 +581,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cerrar"
+          }
+        }
+      }
+    },
+    "Coffee prices": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precios del café"
+          }
+        }
+      }
+    },
+    "College football": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fútbol americano universitario"
+          }
+        }
+      }
+    },
+    "Congress": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Congreso"
           }
         }
       }
@@ -416,6 +636,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Continuar con Google"
+          }
+        }
+      }
+    },
+    "Corruption cases": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casos de corrupción"
           }
         }
       }
@@ -497,6 +728,28 @@
         }
       }
     },
+    "Country risk": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riesgo país"
+          }
+        }
+      }
+    },
+    "Courts": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tribunales"
+          }
+        }
+      }
+    },
     "Create account": {
       "extractionState": "manual",
       "localizations": {
@@ -519,6 +772,17 @@
         }
       }
     },
+    "Credit cards": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarjetas de crédito"
+          }
+        }
+      }
+    },
     "Culture & entertainment": {
       "extractionState": "manual",
       "localizations": {
@@ -526,6 +790,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cultura y entretenimiento"
+          }
+        }
+      }
+    },
+    "Currency": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moneda"
+          }
+        }
+      }
+    },
+    "Cybersecurity": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciberseguridad"
+          }
+        }
+      }
+    },
+    "Deforestation": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deforestación"
           }
         }
       }
@@ -574,6 +871,17 @@
         }
       }
     },
+    "Done with topics": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo con los temas"
+          }
+        }
+      }
+    },
     "Done. I'm researching your first episode now, and your news is already waiting on Home.": {
       "extractionState": "manual",
       "localizations": {
@@ -607,6 +915,17 @@
         }
       }
     },
+    "ECB rates": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasas del BCE"
+          }
+        }
+      }
+    },
     "Earlier": {
       "extractionState": "manual",
       "localizations": {
@@ -614,6 +933,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Antes"
+          }
+        }
+      }
+    },
+    "Economic reform": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reforma económica"
           }
         }
       }
@@ -662,6 +992,17 @@
         }
       }
     },
+    "Elections": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elecciones"
+          }
+        }
+      }
+    },
     "Email": {
       "extractionState": "manual",
       "localizations": {
@@ -695,6 +1036,50 @@
         }
       }
     },
+    "Europe": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Europa"
+          }
+        }
+      }
+    },
+    "European Union": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unión Europea"
+          }
+        }
+      }
+    },
+    "Extreme weather": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clima extremo"
+          }
+        }
+      }
+    },
+    "Fashion": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moda"
+          }
+        }
+      }
+    },
     "Follow": {
       "extractionState": "manual",
       "localizations": {
@@ -706,13 +1091,35 @@
         }
       }
     },
-    "For %@, for example: %@. Tap what you want, or type your own.": {
+    "Food": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para %@, por ejemplo: %@. Toca lo que quieras, o escribe el tuyo."
+            "value": "Comida"
+          }
+        }
+      }
+    },
+    "For example: %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por ejemplo: %@."
+          }
+        }
+      }
+    },
+    "Foreign policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política exterior"
           }
         }
       }
@@ -724,6 +1131,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "¿Olvidaste tu contraseña?"
+          }
+        }
+      }
+    },
+    "Formula 1": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fórmula 1"
           }
         }
       }
@@ -761,6 +1179,17 @@
         }
       }
     },
+    "Government": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gobierno"
+          }
+        }
+      }
+    },
     "Guide me": {
       "extractionState": "manual",
       "localizations": {
@@ -790,17 +1219,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aquí tienes algunos más, o toca Listo."
-          }
-        }
-      }
-    },
-    "Here are a few more.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aquí tienes algunos más."
           }
         }
       }
@@ -867,6 +1285,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Inicio"
+          }
+        }
+      }
+    },
+    "Home design": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diseño de interiores"
+          }
+        }
+      }
+    },
+    "Housing": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vivienda"
+          }
+        }
+      }
+    },
+    "Housing prices": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precios de la vivienda"
           }
         }
       }
@@ -948,17 +1399,6 @@
         }
       }
     },
-    "I'm done, skip the rest": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ya terminé, salta el resto"
-          }
-        }
-      }
-    },
     "If that email has an account, we sent a six-digit code to %@. It expires in 15 minutes.": {
       "extractionState": "manual",
       "localizations": {
@@ -970,6 +1410,39 @@
         }
       }
     },
+    "Immigration policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política migratoria"
+          }
+        }
+      }
+    },
+    "Inflation": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inflación"
+          }
+        }
+      }
+    },
+    "Interest rates": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasas de interés"
+          }
+        }
+      }
+    },
     "Interests": {
       "extractionState": "manual",
       "localizations": {
@@ -977,6 +1450,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Intereses"
+          }
+        }
+      }
+    },
+    "Investing": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inversiones"
+          }
+        }
+      }
+    },
+    "Japan": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Japón"
+          }
+        }
+      }
+    },
+    "Jobs": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empleo"
           }
         }
       }
@@ -999,6 +1505,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La última. ¿Cuál voz prefieres?"
+          }
+        }
+      }
+    },
+    "Latin America": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "América Latina"
+          }
+        }
+      }
+    },
+    "Let's start with %@. What do you follow?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empecemos con %@. ¿Qué sigues?"
           }
         }
       }
@@ -1032,6 +1560,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Datos en vivo"
+          }
+        }
+      }
+    },
+    "Local politics": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política local"
           }
         }
       }
@@ -1113,6 +1652,17 @@
         }
       }
     },
+    "Mental health": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salud mental"
+          }
+        }
+      }
+    },
     "Message Lucaku": {
       "extractionState": "manual",
       "localizations": {
@@ -1120,6 +1670,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escríbele a Lucaku"
+          }
+        }
+      }
+    },
+    "Mexico": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "México"
+          }
+        }
+      }
+    },
+    "Mexico City": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciudad de México"
+          }
+        }
+      }
+    },
+    "Middle East": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medio Oriente"
           }
         }
       }
@@ -1135,13 +1718,46 @@
         }
       }
     },
-    "More ideas": {
+    "Mortgages": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Más ideas"
+            "value": "Hipotecas"
+          }
+        }
+      }
+    },
+    "Movies": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Películas"
+          }
+        }
+      }
+    },
+    "Music releases": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lanzamientos de música"
+          }
+        }
+      }
+    },
+    "NASA missions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misiones de la NASA"
           }
         }
       }
@@ -1153,6 +1769,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nombre"
+          }
+        }
+      }
+    },
+    "National league": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liga nacional"
+          }
+        }
+      }
+    },
+    "National team": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selección nacional"
+          }
+        }
+      }
+    },
+    "New York": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva York"
           }
         }
       }
@@ -1267,17 +1916,6 @@
         }
       }
     },
-    "Not sure? Tap Guide me and I'll walk you through it.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿No sabes por dónde empezar? Toca Guíame y te acompaño."
-          }
-        }
-      }
-    },
     "Nothing downloaded yet. Tap the download icon on any episode.": {
       "extractionState": "manual",
       "localizations": {
@@ -1355,13 +1993,13 @@
         }
       }
     },
-    "Now let's make it as detailed as you want.": {
+    "Nutrition": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ahora afinémoslo tanto como quieras."
+            "value": "Nutrición"
           }
         }
       }
@@ -1377,6 +2015,28 @@
         }
       }
     },
+    "Oceans": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Océanos"
+          }
+        }
+      }
+    },
+    "Oil prices": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precios del petróleo"
+          }
+        }
+      }
+    },
     "Okay, I'll cover the top %@ stories.": {
       "extractionState": "manual",
       "localizations": {
@@ -1388,13 +2048,13 @@
         }
       }
     },
-    "Okay, I'll cover the top stories for %@.": {
+    "Olympics": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Listo, cubro lo más importante de %@."
+            "value": "los Juegos Olímpicos"
           }
         }
       }
@@ -1417,6 +2077,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "O escribe una hora, como 6:45 am"
+          }
+        }
+      }
+    },
+    "Oscars": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "los Óscar"
           }
         }
       }
@@ -1476,6 +2147,28 @@
         }
       }
     },
+    "Peace process": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proceso de paz"
+          }
+        }
+      }
+    },
+    "Pensions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pensiones"
+          }
+        }
+      }
+    },
     "Perfect. Now let's set up your daily episode.": {
       "extractionState": "manual",
       "localizations": {
@@ -1494,6 +2187,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finanzas personales"
+          }
+        }
+      }
+    },
+    "Peso vs dollar": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peso frente al dólar"
+          }
+        }
+      }
+    },
+    "Physics": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Física"
+          }
+        }
+      }
+    },
+    "Pick above to start": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige arriba para empezar"
           }
         }
       }
@@ -1531,17 +2257,6 @@
         }
       }
     },
-    "Pick the categories you want, or keep typing.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elige las categorías que quieras, o sigue escribiendo."
-          }
-        }
-      }
-    },
     "Pick the ones you like. Next we'll get more specific.": {
       "extractionState": "manual",
       "localizations": {
@@ -1549,6 +2264,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elige las que te gusten. Después nos ponemos más específicos."
+          }
+        }
+      }
+    },
+    "Pick the topics that interest you. Then we'll go into detail, one by one.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige los temas que te interesan. Luego entramos en detalle, uno por uno."
+          }
+        }
+      }
+    },
+    "Pick the topics you want above.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige arriba los temas que quieras."
           }
         }
       }
@@ -1597,6 +2334,17 @@
         }
       }
     },
+    "Presidency": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presidencia"
+          }
+        }
+      }
+    },
     "Problem reported": {
       "extractionState": "manual",
       "localizations": {
@@ -1615,6 +2363,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Perfil"
+          }
+        }
+      }
+    },
+    "Provinces": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provincias"
+          }
+        }
+      }
+    },
+    "Public safety": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguridad pública"
+          }
+        }
+      }
+    },
+    "Public spending": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gasto público"
           }
         }
       }
@@ -1641,6 +2422,39 @@
         }
       }
     },
+    "Recycling": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reciclaje"
+          }
+        }
+      }
+    },
+    "Regional elections": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elecciones regionales"
+          }
+        }
+      }
+    },
+    "Remittances": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remesas"
+          }
+        }
+      }
+    },
     "Remove %@": {
       "extractionState": "manual",
       "localizations": {
@@ -1659,6 +2473,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Se quitó “%@”"
+          }
+        }
+      }
+    },
+    "Renewable energy": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energías renovables"
           }
         }
       }
@@ -1707,6 +2532,28 @@
         }
       }
     },
+    "Robotics": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Robótica"
+          }
+        }
+      }
+    },
+    "Russia": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rusia"
+          }
+        }
+      }
+    },
     "STORY %lld OF %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -1729,6 +2576,17 @@
         }
       }
     },
+    "Savings": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahorro"
+          }
+        }
+      }
+    },
     "Science & space": {
       "extractionState": "manual",
       "localizations": {
@@ -1736,6 +2594,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ciencia y espacio"
+          }
+        }
+      }
+    },
+    "Security policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política de seguridad"
           }
         }
       }
@@ -1784,6 +2653,17 @@
         }
       }
     },
+    "Seville": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sevilla"
+          }
+        }
+      }
+    },
     "Share this story": {
       "extractionState": "manual",
       "localizations": {
@@ -1828,6 +2708,17 @@
         }
       }
     },
+    "Sleep": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sueño"
+          }
+        }
+      }
+    },
     "Sources: %@. Summarised and written by Lucaku.": {
       "extractionState": "manual",
       "localizations": {
@@ -1835,6 +2726,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fuentes: %@. Resumido y redactado por Lucaku."
+          }
+        }
+      }
+    },
+    "Space": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio"
           }
         }
       }
@@ -1883,6 +2785,39 @@
         }
       }
     },
+    "State governors": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gobernadores estatales"
+          }
+        }
+      }
+    },
+    "State politics": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Política estatal"
+          }
+        }
+      }
+    },
+    "Stock market": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bolsa"
+          }
+        }
+      }
+    },
     "Stop following": {
       "extractionState": "manual",
       "localizations": {
@@ -1916,6 +2851,17 @@
         }
       }
     },
+    "Supreme Court": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corte Suprema"
+          }
+        }
+      }
+    },
     "Sure. Remove anything you don't want, or tell me what to add.": {
       "extractionState": "manual",
       "localizations": {
@@ -1938,17 +2884,6 @@
         }
       }
     },
-    "Tap it again when you're ready and I'll retry.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tócalo otra vez cuando quieras y lo intento de nuevo."
-          }
-        }
-      }
-    },
     "Tap one of the options above to continue.": {
       "extractionState": "manual",
       "localizations": {
@@ -1967,6 +2902,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toca para volver a 1×"
+          }
+        }
+      }
+    },
+    "Taxes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impuestos"
           }
         }
       }
@@ -2000,17 +2946,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gracias"
-          }
-        }
-      }
-    },
-    "Thanks for adding %@.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gracias por agregar %@."
           }
         }
       }
@@ -2070,6 +3005,28 @@
         }
       }
     },
+    "Transport": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transporte"
+          }
+        }
+      }
+    },
+    "Travel deals": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ofertas de viajes"
+          }
+        }
+      }
+    },
     "Typing…": {
       "extractionState": "manual",
       "localizations": {
@@ -2081,6 +3038,17 @@
         }
       }
     },
+    "Ukraine": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ucrania"
+          }
+        }
+      }
+    },
     "Undo": {
       "extractionState": "manual",
       "localizations": {
@@ -2088,6 +3056,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deshacer"
+          }
+        }
+      }
+    },
+    "United Kingdom": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reino Unido"
+          }
+        }
+      }
+    },
+    "United States": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estados Unidos"
           }
         }
       }
@@ -2180,17 +3170,6 @@
         }
       }
     },
-    "What do you want to follow? Type it, or tap the mic and say it. A team, a company, a city, a person, a market, a league — anything you would want someone to keep an eye on for you.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Qué quieres seguir? Escríbelo, o toca el micrófono y dilo. Un equipo, una empresa, una ciudad, una persona, un mercado, una liga — cualquier cosa que quisieras que alguien vigile por ti."
-          }
-        }
-      }
-    },
     "What goes into your daily episode.": {
       "extractionState": "manual",
       "localizations": {
@@ -2224,6 +3203,17 @@
         }
       }
     },
+    "White House": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la Casa Blanca"
+          }
+        }
+      }
+    },
     "World": {
       "extractionState": "manual",
       "localizations": {
@@ -2231,6 +3221,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mundo"
+          }
+        }
+      }
+    },
+    "World Cup": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "el Mundial"
+          }
+        }
+      }
+    },
+    "Write it or say it below.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escríbelo o dímelo abajo."
           }
         }
       }
@@ -2286,6 +3298,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Estás al día."
+          }
+        }
+      }
+    },
+    "Your city": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu ciudad"
           }
         }
       }
@@ -2356,6 +3379,17 @@
         }
       }
     },
+    "and": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "y"
+          }
+        }
+      }
+    },
     "e.g. %@, inflation, F1": {
       "extractionState": "manual",
       "localizations": {
@@ -2374,6 +3408,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "o"
+          }
+        }
+      }
+    },
+    "this topic": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "este tema"
           }
         }
       }
