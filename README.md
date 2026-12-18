@@ -2304,6 +2304,65 @@ app failed rather than like the news was thin. Every *setting* now reads
 not a target". Real episode durations (`ProfileComponents.minutesLabel`,
 `HomeComponents.minutes`) stay flat numbers -- those are measurements.
 
+### Onboarding: pick the areas, then say it in your own words (2026-12-18)
+
+Onboarding used to open with an empty question -- "What do you want to follow?"
+-- and a **Guide me** button for anyone who stalled. Inside each category it
+then offered six tappable chips. Both halves are gone.
+
+**The opening.** Everyone now gets the same first screen: the greeting, then
+the 12 categories, then **Continue with N**. Guide me asked the customer to
+self-assess ("do I know what I want?") before they had seen a single thing we
+cover, and almost nobody arrives knowing that answer; the open question asked
+for the hardest input a screen can ask for as the very first act. The composer
+is dimmed on this step (`inputPlaceholder` reads "Pick above to start") so
+nobody starts by typing. It still works for anyone who insists -- `addTopicAside`
+catches a typed topic at any step and puts them back where they were.
+
+**The deep dive.** `Spec.exampleSentence` renders the first six of a category's
+`topics` as one sentence: "For example: Millonarios FC, Atlético Nacional,
+National team, Copa Libertadores, Egan Bernal, World Cup." A row of chips reads
+as *these are the options*, which is the opposite of what the step means -- the
+list is illustrative, and someone who follows a player we never listed should
+feel invited, not boxed out. A sentence also holds names of any size side by
+side, which a grid of equal boxes quietly cannot.
+
+**Moving on.** After each add: "Anything else in X? Write it. If not, tap Next."
+Both exits named in the same breath. `DetailCard` is now a single
+`PrimaryButton` -- **Next: <category>**, or **Done with topics** on the last one.
+"More ideas", "Show ideas" and "I'm done, skip the rest" are gone, and there is
+no early exit: the customer picked these categories themselves seconds earlier,
+and the header counter (`1 of 3`) shows how short the remainder is. Tapping Next
+with nothing named still covers that category's top stories, so a picked
+category always shows up tomorrow.
+
+Removed with the chips: `detailChoices`, `selectedDetails`, `detailOffset`,
+`detailChipsCollapsed` (and their fields in the resume snapshot -- old saved
+states decode fine, `JSONDecoder` ignores the extra keys), `toggleDetail`,
+`showDetailIdeas`, `moreDetailIdeas`, `addSelectedDetails`, `skipRestOfDetails`,
+`hasMoreDetailIdeas`, `Spec.page(offset:)`, `Spec.hasMore(after:)`,
+`OnboardingCategories.pageSize`, and `Spec.example` (the composer's placeholder
+now takes two entries from `placeholderExamples`).
+
+**Four Spanish gaps the sentence exposed**, all pre-existing and all fixed here:
+- `joined()` hardcoded `" and "`, so every list Lucaku read back put an English
+  word mid-sentence: "Economy & business and Sports". The conjunction is a
+  catalogue key now.
+- `confirmCategories` echoed `Spec.label` (the English **wire** value) instead of
+  `displayLabel`.
+- `Spec.example` was a plain `String`, never a catalogue key, so the composer
+  hinted "like inflation" under a Spanish question.
+- The ~90 example topics themselves ("Savings", "Climate change", "National
+  team", "White House", "Interest rates", …) had no Spanish. They were already
+  English on the chips; the sentence just made it obvious. Display-only -- the
+  backend still receives `Spec.label`, so nothing on the wire changed. Proper
+  nouns (Millonarios FC, Ecopetrol, Netflix, Nvidia) have no entry and come back
+  unchanged, which is right for a name.
+
+Also dropped: "Thanks for adding X." It repeated the customer's own bubble word
+for word, and in Spanish the conjunction collided with the category names --
+"Ciencia y espacio y Clima y medio ambiente".
+
 ### Language (es/en): review follow-ups
 - **Voice validation is transitional.** `PUT/PATCH /profile` accept a catalogue key of EITHER language (the shipped iOS picker hardcodes
   `valentina`/`andres` and a free-text field exists); a key of the other language is mapped to the customer's language default at

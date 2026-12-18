@@ -227,6 +227,12 @@ struct OnboardingView: View {
                 .disabled(inputIsEmpty)
                 .accessibilityLabel("Send")
             }
+            // Dimmed while the category card is up. The only thing to do on
+            // that step is pick, and a composer that looks ready invites
+            // someone to open the product with the hardest input a screen can
+            // ask for. It still works for anyone who insists.
+            .opacity(flow.prompt == .categories ? 0.45 : 1)
+            .animation(LucakuMotion.house, value: flow.prompt)
         }
         .padding(.horizontal, LucakuSpacing.sp4)
         .padding(.top, LucakuSpacing.sp2)
@@ -368,8 +374,6 @@ final class OnboardingChatFlow: ObservableObject {
     @Published private(set) var currentCategory: OnboardingCategories.Spec?
     @Published private(set) var categoryNumber = 0
     @Published private(set) var categoryTotal = 0
-    @Published private(set) var detailChoices: [String] = []
-    @Published private(set) var selectedDetails: Set<String> = []
     @Published private(set) var addedInCurrentCategory = 0
 
     /// Everything needed to put the customer back in the conversation they
@@ -390,9 +394,6 @@ final class OnboardingChatFlow: ObservableObject {
         var currentCategoryID: String?
         var categoryNumber: Int
         var categoryTotal: Int
-        var detailChoices: [String]
-        var detailOffset: Int
-        var detailChipsCollapsed: Bool
         var addedInCurrentCategory: Int
         var suggestionChoices: [String]
         var suggestionOffset: Int
@@ -419,8 +420,6 @@ final class OnboardingChatFlow: ObservableObject {
             categoryQueueIDs: categoryQueue.map(\.id),
             currentCategoryID: currentCategory?.id,
             categoryNumber: categoryNumber, categoryTotal: categoryTotal,
-            detailChoices: detailChoices, detailOffset: detailOffset,
-            detailChipsCollapsed: detailChipsCollapsed,
             addedInCurrentCategory: addedInCurrentCategory,
             suggestionChoices: suggestionChoices, suggestionOffset: suggestionOffset,
             selectedCategoryIds: Array(selectedCategoryIds),
@@ -464,9 +463,6 @@ final class OnboardingChatFlow: ObservableObject {
         currentCategory = saved.currentCategoryID.flatMap { byID[$0] }
         categoryNumber = saved.categoryNumber
         categoryTotal = saved.categoryTotal
-        detailChoices = saved.detailChoices
-        detailOffset = saved.detailOffset
-        detailChipsCollapsed = saved.detailChipsCollapsed
         addedInCurrentCategory = saved.addedInCurrentCategory
         suggestionChoices = saved.suggestionChoices
         suggestionOffset = saved.suggestionOffset
@@ -492,13 +488,11 @@ final class OnboardingChatFlow: ObservableObject {
     private var confirmedTopicIDs: Set<String> = []
     private var returnToSummary = false
     private var suggestionOffset = 0
-    private var detailOffset = 0
     /// Set once the customer types their own topic in a category, so the
     /// twelve-chip grid stops re-presenting itself under every reply. Someone
     /// who is typing has said what they want; shoving the suggestions back in
     /// front of them after each word is the single messiest moment in the
     /// flow. The ideas stay one tap away.
-    @Published private(set) var detailChipsCollapsed = false
     private var addedThisRound: [String] = []
     private var announcedDone = false
     private var bag = Set<AnyCancellable>()
@@ -546,9 +540,10 @@ final class OnboardingChatFlow: ObservableObject {
 
     var inputPlaceholder: String {
         switch prompt {
+        case .categories: return String(localized: "Pick above to start")
         case .start, .understood, .suggestions, .summary: return Self.inputExample
         case .detail:
-            if let example = currentCategory?.example { return String(localized: "Add your own, like \(example)") }
+            if let hint = currentCategory?.placeholderExamples { return String(localized: "Add your own, like \(hint)") }
             return String(localized: "Message Lucaku")
         default: return String(localized: "Message Lucaku")
         }
@@ -565,13 +560,7 @@ final class OnboardingChatFlow: ObservableObject {
 
     var nextCategoryTitle: String {
         if let next = categoryQueue.first { return String(localized: "Next: \(next.displayLabel)") }
-        return "I'm done with details"
-    }
-
-    /// Whether this category still has ideas the card is not already showing.
-    /// Drives whether "More ideas" is offered at all.
-    var hasMoreDetailIdeas: Bool {
-        currentCategory?.hasMore(after: detailOffset) ?? false
+        return "Done with topics"
     }
 
     var hasTopics: Bool { vm.activeRequestCount > 0 || !vm.addedTopics.isEmpty }
@@ -764,10 +753,22 @@ final class OnboardingChatFlow: ObservableObject {
         prompt = .start
     }
 
+    /// The opening, for everyone.
+    ///
+    /// This used to be an open question — "What do you want to follow?" —
+    /// with a Guide me button for anyone who stalled. Two problems. It asked
+    /// the customer to self-assess before they had seen a single thing we
+    /// cover, and almost nobody arrives knowing the answer to "do I know what
+    /// I want?". And it opened the whole product with an empty text field,
+    /// which is the hardest thing a screen can ask for.
+    ///
+    /// Now there is one path: pick the areas, then talk about each one. The
+    /// tap is the lowest-effort start there is, and it tells us enough to ask
+    /// a good second question. Words come at the next step, where there is
+    /// something concrete to say them about.
     private func askTopics() async {
-        await say("What do you want to follow? Type it, or tap the mic and say it. A team, a company, a city, a person, a market, a league \u{2014} anything you would want someone to keep an eye on for you.")
-        await say("Not sure? Tap Guide me and I'll walk you through it.", delay: 0.5)
-        prompt = .start
+        await say("Pick the topics that interest you. Then we'll go into detail, one by one.")
+        prompt = .categories
     }
 
     /// Record consent without showing anything.
@@ -904,7 +905,7 @@ final class OnboardingChatFlow: ObservableObject {
         case .length: await say("And how long should it be?", delay: 0.5)
         case .style: await say("And how should it read?", delay: 0.5)
         case .voice: await say("And which voice?", delay: 0.5)
-        case .categories: await say("Pick the categories you want, or keep typing.", delay: 0.5)
+        case .categories: await say("Pick the topics you want above.", delay: 0.5)
         default: break
         }
         prompt = saved
@@ -1004,7 +1005,6 @@ final class OnboardingChatFlow: ObservableObject {
         }
 
         if added.isEmpty {
-            if inDetail { detailChipsCollapsed = true }
             if failedWithMessage {
                 // Their words go back in the field. Not for a rejection --
                 // "I didn't catch a topic" means the text was understood and
@@ -1026,9 +1026,8 @@ final class OnboardingChatFlow: ObservableObject {
             LucakuHaptics.success()
         }
         if inDetail {
-            detailChipsCollapsed = true
             addedInCurrentCategory += added.count
-            await say("Added \(joined(added)) to \(currentCategory?.displayLabel ?? String(localized: "your topics")). Anything else, or tap Next?")
+            await say("Added \(joined(added)). Anything else in \(currentCategory?.displayLabel ?? String(localized: "this topic"))? Write it. If not, tap Next.")
             prompt = .detail
             return
         }
@@ -1216,7 +1215,7 @@ final class OnboardingChatFlow: ObservableObject {
         let chosen = OnboardingCategories.all.filter { selectedCategoryIds.contains($0.id) }
         guard !chosen.isEmpty else { return }
         prompt = .none
-        userSays(raw: chosen.map(\.label).joined(separator: ", "))
+        userSays(raw: chosen.map(\.displayLabel).joined(separator: ", "))
 
         // Only ids the backend knows are sent (it has no Lifestyle & travel).
         let known = Set(vm.interestOptions.map(\.id))
@@ -1230,16 +1229,16 @@ final class OnboardingChatFlow: ObservableObject {
         categoryQueue = chosen
         categoryTotal = chosen.count
         categoryNumber = 0
-        await say("Thanks for adding \(joined(chosen.map(\.label))).")
-        await say("Now let's make it as detailed as you want.")
+        // No "Thanks for adding ..." here. It repeated, word for word, the
+        // bubble the customer had just sent, and in Spanish the conjunction
+        // collided with the category names: "Ciencia y espacio y Clima y
+        // medio ambiente". Going straight to the first category is shorter
+        // and reads like someone who was listening.
         await nextCategory()
     }
 
     private func nextCategory() async {
         addedInCurrentCategory = 0
-        selectedDetails = []
-        detailOffset = 0
-        detailChipsCollapsed = false
         guard !categoryQueue.isEmpty else {
             currentCategory = nil
             await done(userText: nil)
@@ -1248,65 +1247,18 @@ final class OnboardingChatFlow: ObservableObject {
         let category = categoryQueue.removeFirst()
         currentCategory = category
         categoryNumber += 1
-        detailChoices = category.page(offset: 0)
-        await say("For \(category.displayLabel), for example: \(category.example). Tap what you want, or type your own.")
+        await say("Let's start with \(category.displayLabel). What do you follow?")
+        await say("For example: \(category.exampleSentence).", delay: 0.5)
+        await say("Write it or say it below.", delay: 0.4)
         prompt = .detail
-    }
-
-    /// Brings the suggestions back after they were collapsed.
-    func showDetailIdeas() {
-        detailChipsCollapsed = false
-    }
-
-    func toggleDetail(_ label: String) {
-        if selectedDetails.contains(label) { selectedDetails.remove(label) } else { selectedDetails.insert(label) }
-    }
-
-    func moreDetailIdeas() async {
-        guard prompt == .detail, let category = currentCategory else { return }
-        guard category.hasMore(after: detailOffset) else { return }
-        prompt = .none
-        userSays("More ideas")
-        detailOffset += OnboardingCategories.pageSize
-
-        // Appended, not swapped. Two reasons, both bugs before this.
-        //
-        // The card used to be replaced wholesale, so anything already tapped
-        // on the previous page vanished from `detailChoices` — and
-        // addSelectedDetails only ever submits chips still in
-        // `detailChoices`. Tapping "New York", then "More ideas", silently
-        // dropped New York. Nothing told the customer.
-        //
-        // And "Here are a few more" is a promise about the card. Growing it
-        // keeps that promise literally: the earlier ideas stay where they
-        // were and the new ones arrive underneath.
-        let existing = Set(detailChoices)
-        detailChoices += category.page(offset: detailOffset).filter { !existing.contains($0) }
-
-        await say("Here are a few more.", delay: 0.4)
-        prompt = .detail
-    }
-
-    /// Adds the chips currently toggled on in this category. Returns false if
-    /// the backend refused one with a message (already shown in the chat).
-    private func addSelectedDetails(token: String, category: OnboardingCategories.Spec) async {
-        let labels = detailChoices.filter { selectedDetails.contains($0) }
-        for label in labels {
-            if await vm.addRequest(text: request(forTopic: label, in: category.label), label: label, category: category.label, token: token) {
-                addedInCurrentCategory += 1
-            } else if await flushError() {
-                break
-            }
-        }
-        selectedDetails = []
     }
 
     func nextCategoryTapped() async {
         guard prompt == .detail, let category = currentCategory, let token = tokenProvider() else { return }
-        let chosen = detailChoices.filter { selectedDetails.contains($0) }
         prompt = .none
-        if !chosen.isEmpty { userSays(raw: joined(chosen)) }
-        await addSelectedDetails(token: token, category: category)
+        // Moving on without naming anything is a real answer, not a mistake:
+        // it means the headlines are enough here. We cover the top stories so
+        // the category they picked still shows up tomorrow.
         if addedInCurrentCategory == 0 {
             if await vm.addRequest(text: "Top \(category.label) stories", label: "Top \(category.label) stories", category: category.label, token: token) {
                 await say("Okay, I'll cover the top \(category.displayLabel) stories.", delay: 0.5)
@@ -1314,51 +1266,6 @@ final class OnboardingChatFlow: ObservableObject {
                 await flushError()
             }
         }
-        await nextCategory()
-    }
-
-    func skipRestOfDetails() async {
-        guard prompt == .detail, let category = currentCategory, let token = tokenProvider() else { return }
-        prompt = .none
-        userSays("I'm done, skip the rest")
-        await addSelectedDetails(token: token, category: category)
-
-        var toCover = [String]()
-        if addedInCurrentCategory == 0 { toCover.append(category.displayLabel) }
-        toCover.append(contentsOf: categoryQueue.map(\.displayLabel))
-
-        // Each add is checked. This loop used to discard the result with
-        // `_ =`, and then announce "Okay, I'll cover the top stories for
-        // Local news, World and Personal finance" whether or not a single one
-        // had been saved. When they all failed, the very next line was "I
-        // need at least one topic to build your first episode" — the app
-        // promising and then disowning the promise, one bubble apart.
-        var covered: [String] = []
-        var failed: [String] = []
-        for label in toCover {
-            if await vm.addRequest(text: "Top \(label) stories", label: "Top \(label) stories",
-                                   category: label, token: token) {
-                covered.append(label)
-            } else {
-                failed.append(label)
-            }
-        }
-        await flushError()
-
-        if !covered.isEmpty { await say("Okay, I'll cover the top stories for \(joined(covered)).", delay: 0.5) }
-        if !failed.isEmpty { await say("I couldn't save \(joined(failed)) just now.", delay: 0.4) }
-
-        guard addedInCurrentCategory > 0 || !covered.isEmpty else {
-            // Nothing was saved at all. Carrying on from here walks straight
-            // into "I need at least one topic", which is true but reads as a
-            // contradiction when the cause is that this step just failed.
-            // Stay on the card instead, so the same tap can be tried again.
-            await say("Tap it again when you're ready and I'll retry.", delay: 0.4)
-            prompt = .detail
-            return
-        }
-
-        categoryQueue = []
         await nextCategory()
     }
 
@@ -1532,12 +1439,18 @@ final class OnboardingChatFlow: ObservableObject {
         }
     }
 
+    /// A readable list: "A", "A and B", "A, B and C".
+    ///
+    /// The conjunction is translated. It used to be a hardcoded " and ",
+    /// which put an English word in the middle of every Spanish sentence
+    /// that read a list back — "Economy & business and Sports".
     private func joined(_ items: [String]) -> String {
+        let and = String(localized: "and")
         switch items.count {
         case 0: return ""
         case 1: return items[0]
-        case 2: return "\(items[0]) and \(items[1])"
-        default: return items.dropLast().joined(separator: ", ") + " and " + (items.last ?? "")
+        case 2: return "\(items[0]) \(and) \(items[1])"
+        default: return items.dropLast().joined(separator: ", ") + " \(and) " + (items.last ?? "")
         }
     }
 }
@@ -1720,7 +1633,6 @@ struct OnboardingPlace {
 }
 
 enum OnboardingCategories {
-    static let pageSize = 6
 
     struct Spec: Identifiable, Equatable {
         let id: String
@@ -1745,30 +1657,37 @@ enum OnboardingCategories {
         }
 
         let symbol: String
-        let example: String
+
+        /// The pool this category's examples are drawn from. The chat reads
+        /// the first six as a sentence; the composer's placeholder takes two.
         let topics: [String]
 
-        /// A page of up to `pageSize` chips starting at `offset`.
+        /// The examples, as one sentence.
         ///
-        /// This used to wrap with `% topics.count`, which was silently fatal:
-        /// every list here held exactly `pageSize` items, so `offset + i`
-        /// modulo the count came back to `i` and page 2 was page 1, verbatim.
-        /// "More ideas" therefore could not show a new idea in any category,
-        /// in any country — it only appended "Here are a few more." to the
-        /// transcript under an unchanged set of chips. Clamping instead means
-        /// running out of ideas is visible to the caller (see `hasMore`)
-        /// rather than disguised as an endless supply of the same six.
-        func page(offset: Int) -> [String] {
-            guard !topics.isEmpty, offset < topics.count else { return [] }
-            let start = max(0, offset)
-            return Array(topics[start..<min(start + pageSize, topics.count)])
+        /// These were six tappable chips until now. A row of chips reads as
+        /// "these are the options", which is the opposite of what this step
+        /// means: the list is illustrative, and someone who follows a player
+        /// we never thought of should feel invited, not boxed out. A sentence
+        /// also holds names of any size side by side — Millonarios FC next to
+        /// the Champions League next to Luis Díaz — which a grid of equal
+        /// boxes quietly cannot.
+        ///
+        /// Six, not twelve: past that it stops reading as a sentence. The
+        /// rest of `topics` is still the pool each place draws from.
+        var exampleSentence: String {
+            localizedTopics.prefix(6).joined(separator: ", ")
         }
 
-        /// Whether a page after `offset` would hold anything not already shown.
-        /// The "More ideas" button is hidden when this is false, so the app
-        /// never offers something it cannot deliver.
-        func hasMore(after offset: Int) -> Bool {
-            offset + pageSize < topics.count
+        /// Two of them, for the composer's placeholder.
+        var placeholderExamples: String {
+            localizedTopics.prefix(2).joined(separator: ", ")
+        }
+
+        /// The examples in the customer's language. Proper nouns —
+        /// Millonarios FC, Ecopetrol, Netflix — have no entry in the catalog
+        /// and come back unchanged, which is exactly right for a name.
+        private var localizedTopics: [String] {
+            topics.map { String(localized: String.LocalizationValue($0)) }
         }
     }
 
@@ -1780,48 +1699,36 @@ enum OnboardingCategories {
     static func specs(for place: OnboardingPlace) -> [Spec] {
         [
             Spec(id: "local", label: "Local news", symbol: "mappin.and.ellipse",
-                 example: "\(place.cities.first ?? "your city"), or your region",
                  topics: place.cities),
             Spec(id: "politics", label: "Politics & government", symbol: "building.columns",
-                 example: "Congress, or the elections",
                  topics: place.politics),
             Spec(id: "world", label: "World", symbol: "globe",
-                 example: "United States, or Ukraine",
                  // The country you are in is not "world news" to you, so it is
                  // deliberately absent from this list.
                  topics: worldTopics(excluding: place)),
             Spec(id: "markets", label: "Economy & business", symbol: "chart.line.uptrend.xyaxis",
-                 example: "inflation, or the stock market",
                  topics: place.markets),
             Spec(id: "personal_finance", label: "Personal finance", symbol: "banknote",
-                 example: "savings, or taxes",
                  topics: ["Savings", "Taxes", "Mortgages", "Pensions", "Credit cards", "Investing",
                           "Budgeting", "Interest rates", "Insurance", "Student loans", "Retirement planning", "Side income"]),
             Spec(id: "technology", label: "Technology & AI", symbol: "cpu",
-                 example: "AI, or Apple",
                  topics: ["AI", "Apple", "OpenAI", "Cybersecurity", "AI startups", "Nvidia",
                           "Google", "Big Tech regulation", "Chips", "Privacy and data", "Smartphones", "Quantum computing"]),
             Spec(id: "science", label: "Science & space", symbol: "atom",
-                 example: "space, or NASA missions",
                  topics: ["Space", "NASA missions", "Physics", "Astronomy", "Robotics", "Biology",
                           "Genetics", "Neuroscience", "Archaeology", "Chemistry", "Mars missions", "Telescopes"]),
             Spec(id: "health", label: "Health & wellness", symbol: "heart",
-                 example: "running, or sleep",
                  topics: ["Running", "Sleep", "Nutrition", "Mental health", "Cancer research", "Fitness",
                           "Longevity", "Vaccines", "Heart health", "Diabetes", "Public health", "Strength training"]),
             Spec(id: "climate", label: "Climate & environment", symbol: "leaf",
-                 example: "renewable energy, or extreme weather",
                  topics: ["Climate change", "Renewable energy", "Extreme weather", "Deforestation", "Oceans", "Recycling",
                           "Emissions", "Electric vehicles", "Solar power", "Wind power", "Wildlife", "Water scarcity"]),
             Spec(id: "sports", label: "Sports", symbol: "sportscourt",
-                 example: "your club, or the national team",
                  topics: place.sports),
             Spec(id: "entertainment", label: "Culture & entertainment", symbol: "music.note",
-                 example: "series, or music releases",
                  topics: ["Series", "Movies", "Music releases", "Oscars", "Netflix", "Books",
                           "Streaming", "Concerts", "Video games", "Theatre", "Art and museums", "Festivals"]),
             Spec(id: "lifestyle", label: "Lifestyle & travel", symbol: "airplane",
-                 example: "travel deals, or cars",
                  topics: ["Travel deals", "Cars", "Food", "Fashion", "Home design", "Cities to visit",
                           "Flights and airlines", "Hotels", "Restaurants", "Gardening", "Pets", "Coffee"]),
         ]
@@ -2498,37 +2405,8 @@ private struct DetailCard: View {
     @ObservedObject var flow: OnboardingChatFlow
 
     var body: some View {
-        VStack(spacing: LucakuSpacing.sp2) {
-            if !flow.detailChipsCollapsed {
-                CardBox {
-                    CardTitle(
-                        title: flow.currentCategory?.displayLabel ?? String(localized: "Details"),
-                        subtitle: "\(flow.categoryNumber) of \(flow.categoryTotal). Tap to add, or type your own below."
-                    )
-                    WrapLayout {
-                        ForEach(flow.detailChoices, id: \.self) { item in
-                            Chip(title: item, isSelected: flow.selectedDetails.contains(item)) {
-                                flow.toggleDetail(item)
-                            }
-                        }
-                    }
-                }
-            }
-            ChoiceButtons {
-                // Collapsed once the customer starts typing — see
-                // `detailChipsCollapsed`. One tap brings them back.
-                if flow.detailChipsCollapsed {
-                    SecondaryButton(title: "Show ideas") { flow.showDetailIdeas() }
-                }
-                PrimaryButton(title: flow.nextCategoryTitle) { Task { await flow.nextCategoryTapped() } }
-                // Offered only while there are ideas left to show. A button
-                // that answers "Here are a few more." with the same six chips
-                // is worse than no button — see Spec.page(offset:).
-                if flow.hasMoreDetailIdeas {
-                    SecondaryButton(title: "More ideas") { Task { await flow.moreDetailIdeas() } }
-                }
-                TextButton(title: "I'm done, skip the rest") { Task { await flow.skipRestOfDetails() } }
-            }
+        ChoiceButtons {
+            PrimaryButton(title: flow.nextCategoryTitle) { Task { await flow.nextCategoryTapped() } }
         }
     }
 }
